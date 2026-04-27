@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Babel IDE</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+    <header class="topbar">
+        <div>
+            <h1>Babel IDE</h1>
+            <p>Write once in Babel, then compile and run as Python, JavaScript, or Java.</p>
+        </div>
+        <div class="actions">
+            <select id="target-lang" aria-label="Target language">
+                <option value="python">Python</option>
+                <option value="js">JavaScript</option>
+                <option value="java">Java</option>
+            </select>
+            <button id="run-button">Run</button>
+        </div>
+    </header>
+
+    <main class="workspace">
+        <aside class="sidebar">
+            <section>
+                <h2>Examples</h2>
+                <div id="example-list" class="example-list"></div>
+            </section>
+            <section>
+                <h2>Language Map</h2>
+                <dl class="language-map">
+                    <dt>SET name TO value</dt>
+                    <dd>Create or update a variable.</dd>
+                    <dt>DEFINE name(args) -> type</dt>
+                    <dd>Create a reusable function.</dd>
+                    <dt>CALL name WITH a AND b</dt>
+                    <dd>Call a function inside an expression.</dd>
+                    <dt>IF / ELSE IF / ELSE</dt>
+                    <dd>Choose which block runs.</dd>
+                    <dt>WHILE and FOR</dt>
+                    <dd>Repeat code. Use RANGE for counted loops.</dd>
+                    <dt>BREAK / CONTINUE</dt>
+                    <dd>Control loop flow directly.</dd>
+                </dl>
+            </section>
+        </aside>
+
+        <section class="editor-column">
+            <div class="panel-header">
+                <h2>Babel Source</h2>
+                <span id="status">Ready</span>
+            </div>
+            <textarea id="source-editor" spellcheck="false"></textarea>
+        </section>
+
+        <section class="result-column">
+            <div class="tabs" role="tablist">
+                <button class="tab active" data-tab="compiled">Compiled</button>
+                <button class="tab" data-tab="output">Output</button>
+                <button class="tab" data-tab="guide">Guide</button>
+            </div>
+
+            <div id="compiled-tab" class="tab-panel active">
+                <div class="panel-header">
+                    <h2>Target Code</h2>
+                    <span id="compiled-label">Python</span>
+                </div>
+                <pre id="compiled-code"></pre>
+            </div>
+
+            <div id="output-tab" class="tab-panel">
+                <div class="panel-header">
+                    <h2>Execution Output</h2>
+                    <span>Program stdout and compiler messages</span>
+                </div>
+                <pre id="execution-output"></pre>
+            </div>
+
+            <div id="guide-tab" class="tab-panel guide">
+                <h2>How Babel Works</h2>
+                <p>Babel reads human-first code, parses it into an internal tree, then emits equivalent target code. The same source can run through the built-in interpreter or compile to Python, JavaScript, and Java.</p>
+
+                <h3>Pipeline</h3>
+                <ol>
+                    <li>Normalize source lines and remove inline comments outside strings.</li>
+                    <li>Parse statements into a real AST: functions, branches, loops, calls, and expressions.</li>
+                    <li>Run directly with the Babel interpreter or generate target-language code.</li>
+                    <li>Execute the generated program with the selected runtime.</li>
+                </ol>
+
+                <h3>Current Core</h3>
+                <ul>
+                    <li>Variables, strings, numbers, booleans, arithmetic, and comparisons.</li>
+                    <li>Functions with typed parameters and return types.</li>
+                    <li>Recursive calls and standalone function calls.</li>
+                    <li>IF, ELSE IF, ELSE, WHILE, FOR, RANGE, BREAK, and CONTINUE.</li>
+                    <li>Compilation targets: Python, JavaScript, and Java.</li>
+                </ul>
+
+                <h3>Good Next Features</h3>
+                <ul>
+                    <li>Lists and dictionaries with cross-language type rules.</li>
+                    <li>Classes or records for structured data.</li>
+                    <li>Imports/modules so Babel programs can span files.</li>
+                    <li>Static diagnostics with line-specific error messages in the editor.</li>
+                </ul>
+            </div>
+        </section>
+    </main>
+
+    <script src="main.js"></script>
+</body>
+</html>

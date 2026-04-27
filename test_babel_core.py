@@ -1,0 +1,102 @@
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+from babel_interpreter import BabelInterpreter
+from lang_rules.rules_factory import TargetLang
+
+
+SAMPLE = """DEFINE fibonacci(n: int) -> int
+    IF n <= 1
+        RETURN n
+    ELSE
+        RETURN CALL fibonacci WITH n - 1 + CALL fibonacci WITH n - 2
+    END IF
+END FUNCTION
+
+SET num TO 6
+PRINT "Fibonacci of " + num + " is: " + CALL fibonacci WITH num
+"""
+
+
+BRANCHING = """SET secret TO 42
+SET guess TO 42
+IF guess = secret
+    PRINT "hit"
+ELSE IF guess > secret
+    PRINT "high"
+ELSE
+    PRINT "low"
+END IF
+"""
+
+
+CONTROL_FLOW = """DEFINE say_done() -> void
+    PRINT "done"
+END FUNCTION
+
+SET total TO 0
+FOR n IN RANGE 1 TO 5
+    IF n = 2
+        CONTINUE
+    END IF
+    IF n = 5
+        BREAK
+    END IF
+    ADD n TO total
+END FOR
+SET ok TO TRUE
+IF ok
+    PRINT "total=" + total
+END IF
+CALL say_done
+"""
+
+
+class BabelCoreTests(unittest.TestCase):
+    def test_interpreter_runs_recursive_functions_and_print_concat(self):
+        output = BabelInterpreter().run(SAMPLE)
+        self.assertEqual(output[-1], "Fibonacci of 6 is: 8")
+
+    def test_parser_accepts_else_if_and_babel_equality(self):
+        output = BabelInterpreter().run(BRANCHING)
+        self.assertEqual(output, ["hit"])
+
+    def test_range_break_continue_booleans_and_call_statement(self):
+        output = BabelInterpreter().run(CONTROL_FLOW)
+        self.assertEqual(output, ["total=8", "done"])
+
+    def test_compiled_targets_execute(self):
+        expectations = {
+            TargetLang.PYTHON: ([sys.executable], "output.py"),
+            TargetLang.JAVASCRIPT: ([shutil.which("node")] if shutil.which("node") else None, "output.js"),
+            TargetLang.JAVA: None,
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            for target, command_info in expectations.items():
+                if target == TargetLang.JAVA:
+                    if not shutil.which("javac") or not shutil.which("java"):
+                        self.skipTest("Java JDK not available")
+                    source = tmp_path / "Output.java"
+                    BabelInterpreter(target).compile(CONTROL_FLOW, str(source))
+                    compile_result = subprocess.run(["javac", str(source)], capture_output=True, text=True)
+                    self.assertEqual(compile_result.returncode, 0, compile_result.stderr)
+                    result = subprocess.run(["java", "Output"], cwd=tmp, capture_output=True, text=True)
+                else:
+                    command, filename = command_info
+                    if command is None:
+                        self.skipTest("Node.js not available")
+                    source = tmp_path / filename
+                    BabelInterpreter(target).compile(CONTROL_FLOW, str(source))
+                    result = subprocess.run(command + [str(source)], capture_output=True, text=True)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn("total=8", result.stdout)
+                self.assertIn("done", result.stdout)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,0 +1,53 @@
+DOC A complex test program demonstrating Babel's features
+
+DEFINE max(a: int, b: int) -> int
+    PRINT "Entering max with a=" + a + ", b=" + b
+    IF a > b
+        PRINT "Returning a from max: " + a
+        RETURN a
+    END IF
+    PRINT "Returning b from max: " + b
+    RETURN b
+END FUNCTION
+
+DEFINE fibonacci(n: int) -> int
+    PRINT "Entering fibonacci with n=" + n
+    COMMENT Base cases for recursion
+    IF n <= 1
+        PRINT "Returning n from fibonacci (base case): " + n
+        RETURN n
+    END IF
+    
+    COMMENT Calculate fibonacci recursively
+    SET a TO CALL fibonacci WITH n - 1
+    PRINT "Computed a=fibonacci(n-1): " + a
+    SET b TO CALL fibonacci WITH n - 2
+    PRINT "Computed b=fibonacci(n-2): " + b
+    PRINT "Returning sum of a and b from fibonacci: " + (a + b)
+    RETURN a + b
+END FUNCTION
+
+COMMENT Test the functions
+SET value1 TO 5
+PRINT "Set value1 to: " + value1
+SET value2 TO 3
+PRINT "Set value2 to: " + value2
+SET larger TO CALL max WITH value1 AND value2
+PRINT "Larger value is: " + larger
+
+SET fib_num TO 6
+PRINT "Set fib_num to: " + fib_num
+SET result TO CALL fibonacci WITH fib_num
+PRINT "Fibonacci of " + fib_num + " is: " + result
+
+COMMENT Demonstrate nested loops
+SET i TO 0
+WHILE i < 3
+    PRINT "Outer loop: " + i
+    SET j TO 0
+    WHILE j < 2
+        PRINT "  Inner loop: " + j
+        ADD 1 TO j
+    END WHILE
+    ADD 1 TO i
+END WHILE

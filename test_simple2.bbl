@@ -1,0 +1,4 @@
+DEFINE test() -> void
+    PRINT "inside function"
+END FUNCTION
+PRINT "outside function"

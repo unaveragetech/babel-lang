@@ -1,0 +1,9 @@
+DEFINE fibonacci(n) -> int
+    IF n <= 1
+        RETURN n
+    END IF
+    RETURN n
+END FUNCTION
+
+SET num TO 6
+PRINT "Fibonacci of " + num + " is: " + CALL fibonacci WITH num

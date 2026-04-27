@@ -1,0 +1,9 @@
+SET num TO 6
+PRINT "Test"
+DEFINE fibonacci(n) -> int
+    IF n <= 1
+        RETURN n
+    ELSE
+        RETURN n
+    END IF
+END FUNCTION

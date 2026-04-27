@@ -1,0 +1,10 @@
+__pycache__/
+*.py[cod]
+*.class
+output.py
+output.js
+output.java
+output.python
+Output.java
+Output.class
+test_results.txt

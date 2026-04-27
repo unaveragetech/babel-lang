@@ -1,0 +1,315 @@
+:root {
+    color-scheme: dark;
+    --bg: #15171a;
+    --panel: #1f2328;
+    --panel-strong: #262b31;
+    --border: #353b44;
+    --text: #e6edf3;
+    --muted: #9da7b3;
+    --accent: #2f81f7;
+    --accent-strong: #1f6feb;
+    --good: #3fb950;
+    --bad: #f85149;
+    --code: #0d1117;
+}
+
+* {
+    box-sizing: border-box;
+}
+
+html,
+body {
+    height: 100%;
+}
+
+body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font-family: "Segoe UI", Arial, sans-serif;
+}
+
+button,
+select,
+textarea {
+    font: inherit;
+}
+
+.topbar {
+    min-height: 76px;
+    padding: 14px 18px;
+    border-bottom: 1px solid var(--border);
+    background: var(--panel-strong);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 18px;
+}
+
+.topbar h1,
+.topbar p {
+    margin: 0;
+}
+
+.topbar h1 {
+    font-size: 22px;
+}
+
+.topbar p {
+    color: var(--muted);
+    margin-top: 4px;
+    font-size: 14px;
+}
+
+.actions {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+
+select,
+button {
+    border: 1px solid var(--border);
+    background: var(--panel);
+    color: var(--text);
+    min-height: 36px;
+    border-radius: 6px;
+    padding: 0 12px;
+}
+
+button {
+    cursor: pointer;
+}
+
+button:hover {
+    border-color: var(--accent);
+}
+
+button:disabled {
+    cursor: wait;
+    opacity: 0.65;
+}
+
+#run-button {
+    background: var(--accent);
+    border-color: var(--accent-strong);
+    color: white;
+    min-width: 86px;
+}
+
+.workspace {
+    height: calc(100vh - 76px);
+    display: grid;
+    grid-template-columns: 260px minmax(340px, 1fr) minmax(360px, 1fr);
+    min-height: 0;
+}
+
+.sidebar,
+.editor-column,
+.result-column {
+    min-height: 0;
+    border-right: 1px solid var(--border);
+    background: var(--panel);
+}
+
+.sidebar {
+    overflow: auto;
+    padding: 16px;
+}
+
+.sidebar section + section {
+    margin-top: 24px;
+}
+
+h2,
+h3 {
+    margin: 0;
+}
+
+.sidebar h2,
+.panel-header h2 {
+    font-size: 13px;
+    text-transform: uppercase;
+    letter-spacing: 0;
+    color: var(--muted);
+}
+
+.example-list {
+    display: grid;
+    gap: 8px;
+    margin-top: 12px;
+}
+
+.example-list button {
+    width: 100%;
+    text-align: left;
+}
+
+.example-list button.active {
+    border-color: var(--accent);
+    background: #1d3b64;
+}
+
+.language-map {
+    margin: 12px 0 0;
+}
+
+.language-map dt {
+    color: var(--text);
+    font-family: Consolas, "Fira Code", monospace;
+    font-size: 13px;
+    margin-top: 12px;
+}
+
+.language-map dd {
+    color: var(--muted);
+    font-size: 13px;
+    margin: 4px 0 0;
+    line-height: 1.4;
+}
+
+.editor-column,
+.result-column {
+    display: flex;
+    flex-direction: column;
+}
+
+.panel-header {
+    min-height: 44px;
+    padding: 12px 14px;
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+}
+
+.panel-header span {
+    color: var(--muted);
+    font-size: 12px;
+}
+
+#status[data-state="busy"] {
+    color: var(--accent);
+}
+
+#status[data-state="error"] {
+    color: var(--bad);
+}
+
+#source-editor {
+    flex: 1;
+    min-height: 0;
+    width: 100%;
+    resize: none;
+    border: 0;
+    outline: none;
+    padding: 16px;
+    background: var(--code);
+    color: var(--text);
+    font-family: Consolas, "Fira Code", monospace;
+    font-size: 14px;
+    line-height: 1.55;
+}
+
+.tabs {
+    height: 44px;
+    display: flex;
+    border-bottom: 1px solid var(--border);
+    background: var(--panel-strong);
+}
+
+.tab {
+    border: 0;
+    border-right: 1px solid var(--border);
+    border-radius: 0;
+    min-width: 108px;
+}
+
+.tab.active {
+    background: var(--panel);
+    box-shadow: inset 0 -2px 0 var(--accent);
+}
+
+.tab-panel {
+    display: none;
+    flex: 1;
+    min-height: 0;
+    overflow: auto;
+}
+
+.tab-panel.active {
+    display: flex;
+    flex-direction: column;
+}
+
+pre {
+    margin: 0;
+    flex: 1;
+    overflow: auto;
+    padding: 16px;
+    background: var(--code);
+    color: var(--text);
+    font-family: Consolas, "Fira Code", monospace;
+    font-size: 13px;
+    line-height: 1.5;
+    white-space: pre-wrap;
+}
+
+.guide {
+    display: none;
+    padding: 18px;
+    line-height: 1.55;
+}
+
+.guide.active {
+    display: block;
+}
+
+.guide h2 {
+    font-size: 22px;
+}
+
+.guide h3 {
+    margin-top: 20px;
+    font-size: 15px;
+    color: var(--text);
+}
+
+.guide p,
+.guide li {
+    color: var(--muted);
+}
+
+.guide ol,
+.guide ul {
+    padding-left: 22px;
+}
+
+@media (max-width: 980px) {
+    .topbar {
+        align-items: stretch;
+        flex-direction: column;
+    }
+
+    .actions {
+        justify-content: space-between;
+    }
+
+    .workspace {
+        height: auto;
+        min-height: calc(100vh - 120px);
+        grid-template-columns: 1fr;
+    }
+
+    .sidebar,
+    .editor-column,
+    .result-column {
+        border-right: 0;
+        border-bottom: 1px solid var(--border);
+    }
+
+    #source-editor {
+        min-height: 360px;
+    }
+}
