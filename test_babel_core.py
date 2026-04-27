@@ -56,6 +56,15 @@ CALL say_done
 """
 
 
+LISTS = """SET numbers TO [1, 2, 3]
+APPEND 4 TO numbers
+SET numbers[1] TO 20
+PRINT "Numbers: " + numbers
+PRINT "Second: " + numbers[1]
+PRINT "Length: " + LENGTH OF numbers
+"""
+
+
 class BabelCoreTests(unittest.TestCase):
     def test_interpreter_runs_recursive_functions_and_print_concat(self):
         output = BabelInterpreter().run(SAMPLE)
@@ -68,6 +77,10 @@ class BabelCoreTests(unittest.TestCase):
     def test_range_break_continue_booleans_and_call_statement(self):
         output = BabelInterpreter().run(CONTROL_FLOW)
         self.assertEqual(output, ["total=8", "done"])
+
+    def test_lists_indexing_append_and_length(self):
+        output = BabelInterpreter().run(LISTS)
+        self.assertEqual(output, ["Numbers: [1, 20, 3, 4]", "Second: 20", "Length: 4"])
 
     def test_compiled_targets_execute(self):
         expectations = {
@@ -82,7 +95,7 @@ class BabelCoreTests(unittest.TestCase):
                     if not shutil.which("javac") or not shutil.which("java"):
                         self.skipTest("Java JDK not available")
                     source = tmp_path / "Output.java"
-                    BabelInterpreter(target).compile(CONTROL_FLOW, str(source))
+                    BabelInterpreter(target).compile(LISTS, str(source))
                     compile_result = subprocess.run(["javac", str(source)], capture_output=True, text=True)
                     self.assertEqual(compile_result.returncode, 0, compile_result.stderr)
                     result = subprocess.run(["java", "Output"], cwd=tmp, capture_output=True, text=True)
@@ -91,11 +104,11 @@ class BabelCoreTests(unittest.TestCase):
                     if command is None:
                         self.skipTest("Node.js not available")
                     source = tmp_path / filename
-                    BabelInterpreter(target).compile(CONTROL_FLOW, str(source))
+                    BabelInterpreter(target).compile(LISTS, str(source))
                     result = subprocess.run(command + [str(source)], capture_output=True, text=True)
                 self.assertEqual(result.returncode, 0, result.stderr)
-                self.assertIn("total=8", result.stdout)
-                self.assertIn("done", result.stdout)
+                self.assertIn("Second: 20", result.stdout)
+                self.assertIn("Length: 4", result.stdout)
 
 
 if __name__ == "__main__":

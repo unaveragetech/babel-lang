@@ -40,6 +40,16 @@ END FOR
 
 PRINT "Total: " + total`
     },
+    lists: {
+        label: "Lists",
+        code: `SET numbers TO [1, 2, 3]
+APPEND 4 TO numbers
+SET numbers[1] TO 20
+
+PRINT "Numbers: " + numbers
+PRINT "Second: " + numbers[1]
+PRINT "Length: " + LENGTH OF numbers`
+    },
     branches: {
         label: "Branches",
         code: `SET score TO 91

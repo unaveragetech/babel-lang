@@ -82,7 +82,20 @@ class AssignStmt(Statement):
 
 
 @dataclass
+class SetIndexStmt(Statement):
+    name: str
+    index: str
+    expr: str
+
+
+@dataclass
 class AddStmt(Statement):
+    expr: str
+    name: str
+
+
+@dataclass
+class AppendStmt(Statement):
     expr: str
     name: str
 
@@ -343,6 +356,52 @@ def parse_range_expr(expr: str) -> tuple[str, str, str] | None:
     return start.strip(), end.strip(), (step or "1").strip()
 
 
+def parse_length_expr(expr: str) -> str | None:
+    match = re.match(r"LENGTH\s+OF\s+(.+)$", expr.strip(), re.IGNORECASE)
+    if not match:
+        return None
+    return match.group(1).strip()
+
+
+def split_top_level_commas(text: str) -> list[str]:
+    parts: list[str] = []
+    start = 0
+    depth = 0
+    in_string: Optional[str] = None
+    escaped = False
+    for i, ch in enumerate(text):
+        if escaped:
+            escaped = False
+            continue
+        if ch == "\\":
+            escaped = True
+            continue
+        if in_string:
+            if ch == in_string:
+                in_string = None
+            continue
+        if ch in ("'", '"'):
+            in_string = ch
+        elif ch in "([{":
+            depth += 1
+        elif ch in ")]}":
+            depth = max(0, depth - 1)
+        elif ch == "," and depth == 0:
+            parts.append(text[start:i].strip())
+            start = i + 1
+    tail = text[start:].strip()
+    if tail:
+        parts.append(tail)
+    return parts
+
+
+def parse_list_literal(expr: str) -> list[str] | None:
+    stripped = expr.strip()
+    if not (stripped.startswith("[") and stripped.endswith("]")):
+        return None
+    return split_top_level_commas(stripped[1:-1])
+
+
 class BabelParser:
     def __init__(self, code: str):
         self.lines = [
@@ -453,10 +512,24 @@ class BabelParser:
             return ContinueStmt(line_no)
 
         if upper.startswith("SET "):
+            index_match = re.match(r"SET\s+([A-Za-z_]\w*)\s*\[(.+?)\]\s+TO\s+(.+)$", line, re.IGNORECASE)
+            if index_match:
+                return SetIndexStmt(
+                    line_no,
+                    index_match.group(1),
+                    index_match.group(2).strip(),
+                    index_match.group(3).strip(),
+                )
             match = re.match(r"SET\s+([A-Za-z_]\w*)\s+TO\s+(.+)$", line, re.IGNORECASE)
             if not match:
                 raise BabelSyntaxError(f"Line {line_no}: invalid SET statement")
             return AssignStmt(line_no, match.group(1), match.group(2).strip())
+
+        if upper.startswith("APPEND "):
+            match = re.match(r"APPEND\s+(.+)\s+TO\s+([A-Za-z_]\w*)$", line, re.IGNORECASE)
+            if not match:
+                raise BabelSyntaxError(f"Line {line_no}: invalid APPEND statement")
+            return AppendStmt(line_no, match.group(1).strip(), match.group(2))
 
         if upper.startswith("ADD "):
             match = re.match(r"ADD\s+(.+)\s+TO\s+([A-Za-z_]\w*)$", line, re.IGNORECASE)
@@ -511,8 +584,12 @@ class BabelRuntimeInterpreter:
         for stmt in body:
             if isinstance(stmt, AssignStmt):
                 env[stmt.name] = self._eval(stmt.expr, env)
+            elif isinstance(stmt, SetIndexStmt):
+                env[stmt.name][self._eval(stmt.index, env)] = self._eval(stmt.expr, env)
             elif isinstance(stmt, AddStmt):
                 env[stmt.name] = env.get(stmt.name, 0) + self._eval(stmt.expr, env)
+            elif isinstance(stmt, AppendStmt):
+                env.setdefault(stmt.name, []).append(self._eval(stmt.expr, env))
             elif isinstance(stmt, PrintStmt):
                 self.output.append(self._eval_print(stmt.expr, env))
             elif isinstance(stmt, ReturnStmt):
@@ -568,6 +645,9 @@ class BabelRuntimeInterpreter:
         return bool(self._eval(normalize_condition(expr, "python"), env))
 
     def _eval(self, expr: str, env: dict[str, Any]) -> Any:
+        length_expr = parse_length_expr(expr)
+        if length_expr:
+            return len(self._eval(length_expr, env))
         range_parts = parse_range_expr(expr)
         if range_parts:
             start_expr, end_expr, step_expr = range_parts
@@ -630,8 +710,12 @@ class PythonGenerator(CodeGenerator):
         for stmt in body:
             if isinstance(stmt, AssignStmt):
                 lines.append(f"{ind}{stmt.name} = {self.expr(stmt.expr)}")
+            elif isinstance(stmt, SetIndexStmt):
+                lines.append(f"{ind}{stmt.name}[{self.expr(stmt.index)}] = {self.expr(stmt.expr)}")
             elif isinstance(stmt, AddStmt):
                 lines.append(f"{ind}{stmt.name} += {self.expr(stmt.expr)}")
+            elif isinstance(stmt, AppendStmt):
+                lines.append(f"{ind}{stmt.name}.append({self.expr(stmt.expr)})")
             elif isinstance(stmt, PrintStmt):
                 lines.append(f"{ind}print({self.print_expr(stmt.expr)})")
             elif isinstance(stmt, ReturnStmt):
@@ -663,6 +747,9 @@ class PythonGenerator(CodeGenerator):
         return lines
 
     def expr(self, expr: str) -> str:
+        length_expr = parse_length_expr(expr)
+        if length_expr:
+            return f"len({self.expr(length_expr)})"
         range_parts = parse_range_expr(expr)
         if range_parts:
             start, end, step = [self.expr(part) for part in range_parts]
@@ -715,8 +802,12 @@ class JavaScriptGenerator(CodeGenerator):
                 prefix = "var " if stmt.name not in declared else ""
                 declared.add(stmt.name)
                 lines.append(f"{ind}{prefix}{stmt.name} = {self.expr(stmt.expr)};")
+            elif isinstance(stmt, SetIndexStmt):
+                lines.append(f"{ind}{stmt.name}[{self.expr(stmt.index)}] = {self.expr(stmt.expr)};")
             elif isinstance(stmt, AddStmt):
                 lines.append(f"{ind}{stmt.name} += {self.expr(stmt.expr)};")
+            elif isinstance(stmt, AppendStmt):
+                lines.append(f"{ind}{stmt.name}.push({self.expr(stmt.expr)});")
             elif isinstance(stmt, PrintStmt):
                 lines.append(f"{ind}console.log({self.print_expr(stmt.expr)});")
             elif isinstance(stmt, ReturnStmt):
@@ -752,6 +843,9 @@ class JavaScriptGenerator(CodeGenerator):
         return lines
 
     def expr(self, expr: str) -> str:
+        length_expr = parse_length_expr(expr)
+        if length_expr:
+            return f"{self.expr(length_expr)}.length"
         range_parts = parse_range_expr(expr)
         if range_parts:
             start, end, step = [self.expr(part) for part in range_parts]
@@ -768,7 +862,30 @@ class JavaScriptGenerator(CodeGenerator):
 class JavaGenerator(JavaScriptGenerator):
     def generate(self, program: Program) -> str:
         lines = [
+            "import java.util.Arrays;",
+            "",
             "public class Output {",
+            "    public static String _babel_text(int[] values) {",
+            "        return Arrays.toString(values);",
+            "    }",
+            "",
+            "    public static String _babel_text(Object value) {",
+            "        if (value instanceof int[]) { return Arrays.toString((int[]) value); }",
+            "        return String.valueOf(value);",
+            "    }",
+            "",
+            "    public static String _babel_join(Object... parts) {",
+            "        StringBuilder builder = new StringBuilder();",
+            "        for (Object part : parts) { builder.append(_babel_text(part)); }",
+            "        return builder.toString();",
+            "    }",
+            "",
+            "    public static int[] _babel_append(int[] values, int item) {",
+            "        int[] copy = Arrays.copyOf(values, values.length + 1);",
+            "        copy[copy.length - 1] = item;",
+            "        return copy;",
+            "    }",
+            "",
             "    public static int[] _babel_range(int start, int end, int step) {",
             "        if (step == 0) { throw new IllegalArgumentException(\"RANGE step cannot be 0\"); }",
             "        int size = Math.max(0, ((end - start) / step) + 1);",
@@ -805,8 +922,12 @@ class JavaGenerator(JavaScriptGenerator):
                 prefix = f"{self._infer_type(stmt.expr)} " if stmt.name not in declared else ""
                 declared.add(stmt.name)
                 lines.append(f"{ind}{prefix}{stmt.name} = {self.expr(stmt.expr)};")
+            elif isinstance(stmt, SetIndexStmt):
+                lines.append(f"{ind}{stmt.name}[{self.expr(stmt.index)}] = {self.expr(stmt.expr)};")
             elif isinstance(stmt, AddStmt):
                 lines.append(f"{ind}{stmt.name} += {self.expr(stmt.expr)};")
+            elif isinstance(stmt, AppendStmt):
+                lines.append(f"{ind}{stmt.name} = _babel_append({stmt.name}, {self.expr(stmt.expr)});")
             elif isinstance(stmt, PrintStmt):
                 lines.append(f"{ind}System.out.println({self.print_expr(stmt.expr)});")
             elif isinstance(stmt, ReturnStmt):
@@ -867,6 +988,8 @@ class JavaGenerator(JavaScriptGenerator):
 
     def _infer_type(self, expr: str) -> str:
         stripped = expr.strip()
+        if parse_list_literal(stripped) is not None or parse_range_expr(stripped):
+            return "int[]"
         if re.match(r'^["\']', stripped):
             return "String"
         if normalize_condition(stripped, "js") in ("true", "false"):
@@ -879,7 +1002,21 @@ class JavaGenerator(JavaScriptGenerator):
             return '""'
         if inferred == "boolean":
             return "false"
+        if inferred == "int[]":
+            return "new int[]{}"
         return "0"
+
+    def expr(self, expr: str) -> str:
+        length_expr = parse_length_expr(expr)
+        if length_expr:
+            return f"{self.expr(length_expr)}.length"
+        list_items = parse_list_literal(expr)
+        if list_items is not None:
+            return "new int[]{" + ", ".join(self.expr(item) for item in list_items) + "}"
+        return super().expr(expr)
+
+    def print_expr(self, expr: str) -> str:
+        return "_babel_join(" + ", ".join(self.expr(part) for part in split_top_level(expr)) + ")"
 
 
 class BabelInterpreter:
