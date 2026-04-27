@@ -17,11 +17,15 @@ CORS(app)
 
 
 def output_name(lang: str) -> str:
-    if lang == "python":
-        return "output.py"
-    if lang == "java":
-        return "Output.java"
-    return f"output.{lang}"
+    return {
+        "python": "output.py",
+        "java": "Output.java",
+        "js": "output.js",
+        "ts": "output.ts",
+        "rust": "output.rs",
+        "c": "output.c",
+        "cpp": "output.cpp",
+    }.get(lang, f"output.{lang}")
 
 
 @app.route("/run_interpreter", methods=["POST"])

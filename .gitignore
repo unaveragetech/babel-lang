@@ -1,8 +1,17 @@
 __pycache__/
 *.py[cod]
 *.class
+*.pdb
+*.log
 output.py
 output.js
+output.ts
+output.rs
+output.c
+output.cpp
+output.exe
+output_c.exe
+output_cpp.exe
 output.java
 output.python
 Output.java

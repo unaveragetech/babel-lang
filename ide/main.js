@@ -75,7 +75,11 @@ CALL announce WITH "write once, translate everywhere"`
 const languageLabels = {
     python: "Python",
     js: "JavaScript",
-    java: "Java"
+    ts: "TypeScript",
+    java: "Java",
+    rust: "Rust",
+    c: "C",
+    cpp: "C++"
 };
 
 const sourceEditor = document.getElementById("source-editor");

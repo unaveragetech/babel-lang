@@ -90,14 +90,24 @@ Current list compilation is strongest for numeric lists across Python, JavaScrip
 
 - `python`
 - `js`
+- `ts`
 - `java`
+- `rust`
+- `c`
+- `cpp`
 
 Run from the command line:
 
 ```bash
 python babel_interpreter.py test.bbl python
 python babel_interpreter.py test.bbl js
+python babel_interpreter.py test.bbl ts
 python babel_interpreter.py test.bbl java
+python babel_interpreter.py test.bbl rust
+python babel_interpreter.py test.bbl c
+python babel_interpreter.py test.bbl cpp
 python babel_interpreter.py test.bbl run
 python babel_interpreter.py test.bbl check
 ```
+
+The C and C++ generators currently focus on numeric/scalar programs and numeric lists. Rust and TypeScript support the same core feature set as JavaScript for the current Babel examples.

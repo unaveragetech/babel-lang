@@ -91,7 +91,9 @@ class BabelCoreTests(unittest.TestCase):
         expectations = {
             TargetLang.PYTHON: ([sys.executable], "output.py"),
             TargetLang.JAVASCRIPT: ([shutil.which("node")] if shutil.which("node") else None, "output.js"),
+            TargetLang.TYPESCRIPT: None,
             TargetLang.JAVA: None,
+            TargetLang.RUST: None,
         }
         with tempfile.TemporaryDirectory() as tmp:
             tmp_path = Path(tmp)
@@ -104,6 +106,27 @@ class BabelCoreTests(unittest.TestCase):
                     compile_result = subprocess.run(["javac", str(source)], capture_output=True, text=True)
                     self.assertEqual(compile_result.returncode, 0, compile_result.stderr)
                     result = subprocess.run(["java", "Output"], cwd=tmp, capture_output=True, text=True)
+                elif target == TargetLang.TYPESCRIPT:
+                    if not shutil.which("tsc") or not shutil.which("node"):
+                        self.skipTest("TypeScript toolchain not available")
+                    source = tmp_path / "output.ts"
+                    BabelInterpreter(target).compile(LISTS, str(source))
+                    compile_result = subprocess.run(
+                        ["cmd", "/c", "tsc", str(source), "--target", "ES2018", "--module", "commonjs"],
+                        capture_output=True,
+                        text=True,
+                    )
+                    self.assertEqual(compile_result.returncode, 0, compile_result.stderr or compile_result.stdout)
+                    result = subprocess.run([shutil.which("node"), str(source.with_suffix(".js"))], capture_output=True, text=True)
+                elif target == TargetLang.RUST:
+                    if not shutil.which("rustc"):
+                        self.skipTest("Rust toolchain not available")
+                    source = tmp_path / "output.rs"
+                    exe = tmp_path / "output.exe"
+                    BabelInterpreter(target).compile(LISTS, str(source))
+                    compile_result = subprocess.run(["rustc", str(source), "-o", str(exe)], capture_output=True, text=True)
+                    self.assertEqual(compile_result.returncode, 0, compile_result.stderr)
+                    result = subprocess.run([str(exe)], capture_output=True, text=True)
                 else:
                     command, filename = command_info
                     if command is None:
@@ -114,6 +137,15 @@ class BabelCoreTests(unittest.TestCase):
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertIn("Second: 20", result.stdout)
                 self.assertIn("Length: 4", result.stdout)
+
+    def test_new_target_generators_emit_expected_source(self):
+        for target in (TargetLang.C, TargetLang.CPP, TargetLang.TYPESCRIPT, TargetLang.RUST):
+            compiled = BabelInterpreter(target).compile(LISTS)
+            self.assertIn("Length", compiled)
+        self.assertIn("IntList", BabelInterpreter(TargetLang.C).compile(LISTS))
+        self.assertIn("std::vector<int>", BabelInterpreter(TargetLang.CPP).compile(LISTS))
+        self.assertIn("number[]", BabelInterpreter(TargetLang.TYPESCRIPT).compile(LISTS))
+        self.assertIn("Vec", BabelInterpreter(TargetLang.RUST).compile(LISTS))
 
 
 if __name__ == "__main__":

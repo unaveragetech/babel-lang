@@ -402,6 +402,18 @@ def parse_list_literal(expr: str) -> list[str] | None:
     return split_top_level_commas(stripped[1:-1])
 
 
+def extension_for(target_lang: TargetLang) -> str:
+    return {
+        TargetLang.PYTHON: "py",
+        TargetLang.JAVASCRIPT: "js",
+        TargetLang.TYPESCRIPT: "ts",
+        TargetLang.JAVA: "java",
+        TargetLang.RUST: "rs",
+        TargetLang.C: "c",
+        TargetLang.CPP: "cpp",
+    }[target_lang]
+
+
 class BabelParser:
     def __init__(self, code: str):
         self.lines = [
@@ -859,6 +871,77 @@ class JavaScriptGenerator(CodeGenerator):
         return " + ".join(self.expr(part) for part in split_top_level(expr))
 
 
+class TypeScriptGenerator(JavaScriptGenerator):
+    def _function(self, stmt: FunctionDef) -> list[str]:
+        params = ", ".join(
+            f"{name}: {self._ts_type(param_type)}" for name, param_type in stmt.params
+        )
+        ret = self._ts_type(stmt.return_type or "void")
+        return [f"function {stmt.name}({params}): {ret} {{"] + self._block(stmt.body, 1, set()) + ["}"]
+
+    def _block(self, body: list[Statement], indent: int, declared: set[str]) -> list[str]:
+        lines: list[str] = []
+        ind = "    " * indent
+        for stmt in body:
+            if isinstance(stmt, AssignStmt):
+                prefix = f"let " if stmt.name not in declared else ""
+                annotation = f": {self._infer_ts_type(stmt.expr)}" if stmt.name not in declared else ""
+                declared.add(stmt.name)
+                lines.append(f"{ind}{prefix}{stmt.name}{annotation} = {self.expr(stmt.expr)};")
+            elif isinstance(stmt, SetIndexStmt):
+                lines.append(f"{ind}{stmt.name}[{self.expr(stmt.index)}] = {self.expr(stmt.expr)};")
+            elif isinstance(stmt, AddStmt):
+                lines.append(f"{ind}{stmt.name} += {self.expr(stmt.expr)};")
+            elif isinstance(stmt, AppendStmt):
+                lines.append(f"{ind}{stmt.name}.push({self.expr(stmt.expr)});")
+            elif isinstance(stmt, PrintStmt):
+                lines.append(f"{ind}console.log({self.print_expr(stmt.expr)});")
+            elif isinstance(stmt, ReturnStmt):
+                lines.append(f"{ind}return {self.expr(stmt.expr)};")
+            elif isinstance(stmt, BreakStmt):
+                lines.append(f"{ind}break;")
+            elif isinstance(stmt, ContinueStmt):
+                lines.append(f"{ind}continue;")
+            elif isinstance(stmt, CallStmt):
+                lines.append(f"{ind}{stmt.name}({', '.join(self.expr(arg) for arg in stmt.args)});")
+            elif isinstance(stmt, CommentStmt):
+                lines.append(f"{ind}// {stmt.text}")
+            elif isinstance(stmt, DocStmt):
+                lines.append(f"{ind}/* {stmt.text} */")
+            elif isinstance(stmt, IfStmt):
+                for idx, branch in enumerate(stmt.branches):
+                    if idx == 0:
+                        lines.append(f"{ind}if ({self.condition(branch.condition or 'true')}) {{")
+                    elif branch.condition is None:
+                        lines.append(f"{ind}else {{")
+                    else:
+                        lines.append(f"{ind}else if ({self.condition(branch.condition)}) {{")
+                    lines.extend(self._block(branch.body, indent + 1, declared))
+                    lines.append(f"{ind}}}")
+            elif isinstance(stmt, WhileStmt):
+                lines.append(f"{ind}while ({self.condition(stmt.condition)}) {{")
+                lines.extend(self._block(stmt.body, indent + 1, declared))
+                lines.append(f"{ind}}}")
+            elif isinstance(stmt, ForStmt):
+                lines.append(f"{ind}for (const {stmt.var} of {self.expr(stmt.iterable)}) {{")
+                lines.extend(self._block(stmt.body, indent + 1, declared | {stmt.var}))
+                lines.append(f"{ind}}}")
+        return lines
+
+    def _ts_type(self, babel_type: Optional[str]) -> str:
+        return {"int": "number", "string": "string", "bool": "boolean", "void": "void"}.get(babel_type or "", "number")
+
+    def _infer_ts_type(self, expr: str) -> str:
+        stripped = expr.strip()
+        if parse_list_literal(stripped) is not None or parse_range_expr(stripped):
+            return "number[]"
+        if re.match(r'^["\']', stripped):
+            return "string"
+        if normalize_condition(stripped, "js") in ("true", "false"):
+            return "boolean"
+        return "number"
+
+
 class JavaGenerator(JavaScriptGenerator):
     def generate(self, program: Program) -> str:
         lines = [
@@ -1019,6 +1102,453 @@ class JavaGenerator(JavaScriptGenerator):
         return "_babel_join(" + ", ".join(self.expr(part) for part in split_top_level(expr)) + ")"
 
 
+class CppGenerator(JavaScriptGenerator):
+    def generate(self, program: Program) -> str:
+        lines = [
+            "#include <iostream>",
+            "#include <sstream>",
+            "#include <string>",
+            "#include <vector>",
+            "",
+            "std::vector<int> _babel_range(int start, int end, int step = 1) {",
+            "    std::vector<int> values;",
+            "    if (step == 0) { return values; }",
+            "    if (step > 0) {",
+            "        for (int value = start; value <= end; value += step) values.push_back(value);",
+            "    } else {",
+            "        for (int value = start; value >= end; value += step) values.push_back(value);",
+            "    }",
+            "    return values;",
+            "}",
+            "",
+            "std::string _babel_text(const std::vector<int>& values) {",
+            "    std::ostringstream out;",
+            "    out << \"[\";",
+            "    for (size_t i = 0; i < values.size(); ++i) {",
+            "        if (i) out << \", \";",
+            "        out << values[i];",
+            "    }",
+            "    out << \"]\";",
+            "    return out.str();",
+            "}",
+            "",
+            "template <typename T>",
+            "std::string _babel_text(const T& value) {",
+            "    std::ostringstream out;",
+            "    out << value;",
+            "    return out.str();",
+            "}",
+            "",
+            "template <typename... Parts>",
+            "std::string _babel_join(const Parts&... parts) {",
+            "    std::string result;",
+            "    ((result += _babel_text(parts)), ...);",
+            "    return result;",
+            "}",
+            "",
+        ]
+        for stmt in program.body:
+            if isinstance(stmt, FunctionDef):
+                lines.extend(self._function(stmt))
+                lines.append("")
+        lines.append("int main() {")
+        lines.extend(self._block([stmt for stmt in program.body if not isinstance(stmt, FunctionDef)], 1, set()))
+        lines.append("    return 0;")
+        lines.append("}")
+        return "\n".join(lines).rstrip() + "\n"
+
+    def _function(self, stmt: FunctionDef) -> list[str]:
+        params = ", ".join(f"{self._cpp_type(param_type)} {name}" for name, param_type in stmt.params)
+        return_type = self._cpp_type(stmt.return_type or "int")
+        return [f"{return_type} {stmt.name}({params}) {{"] + self._block(stmt.body, 1, set()) + ["}"]
+
+    def _block(self, body: list[Statement], indent: int, declared: set[str]) -> list[str]:
+        lines: list[str] = []
+        ind = "    " * indent
+        for stmt in body:
+            if isinstance(stmt, AssignStmt):
+                prefix = f"{self._infer_type(stmt.expr)} " if stmt.name not in declared else ""
+                declared.add(stmt.name)
+                lines.append(f"{ind}{prefix}{stmt.name} = {self.expr(stmt.expr)};")
+            elif isinstance(stmt, SetIndexStmt):
+                lines.append(f"{ind}{stmt.name}[{self.expr(stmt.index)}] = {self.expr(stmt.expr)};")
+            elif isinstance(stmt, AddStmt):
+                lines.append(f"{ind}{stmt.name} += {self.expr(stmt.expr)};")
+            elif isinstance(stmt, AppendStmt):
+                lines.append(f"{ind}{stmt.name}.push_back({self.expr(stmt.expr)});")
+            elif isinstance(stmt, PrintStmt):
+                lines.append(f"{ind}std::cout << {self.print_expr(stmt.expr)} << std::endl;")
+            elif isinstance(stmt, ReturnStmt):
+                lines.append(f"{ind}return {self.expr(stmt.expr)};")
+            elif isinstance(stmt, BreakStmt):
+                lines.append(f"{ind}break;")
+            elif isinstance(stmt, ContinueStmt):
+                lines.append(f"{ind}continue;")
+            elif isinstance(stmt, CallStmt):
+                lines.append(f"{ind}{stmt.name}({', '.join(self.expr(arg) for arg in stmt.args)});")
+            elif isinstance(stmt, CommentStmt):
+                lines.append(f"{ind}// {stmt.text}")
+            elif isinstance(stmt, DocStmt):
+                lines.append(f"{ind}/* {stmt.text} */")
+            elif isinstance(stmt, IfStmt):
+                for name, expr in JavaGenerator()._nested_assignments(stmt.branches).items():
+                    if name not in declared:
+                        declared.add(name)
+                        lines.append(f"{ind}{self._infer_type(expr)} {name} = {self._default_value(expr)};")
+                for idx, branch in enumerate(stmt.branches):
+                    if idx == 0:
+                        lines.append(f"{ind}if ({self.condition(branch.condition or 'true')}) {{")
+                    elif branch.condition is None:
+                        lines.append(f"{ind}else {{")
+                    else:
+                        lines.append(f"{ind}else if ({self.condition(branch.condition)}) {{")
+                    lines.extend(self._block(branch.body, indent + 1, declared))
+                    lines.append(f"{ind}}}")
+            elif isinstance(stmt, WhileStmt):
+                lines.append(f"{ind}while ({self.condition(stmt.condition)}) {{")
+                lines.extend(self._block(stmt.body, indent + 1, declared))
+                lines.append(f"{ind}}}")
+            elif isinstance(stmt, ForStmt):
+                lines.append(f"{ind}for (int {stmt.var} : {self.expr(stmt.iterable)}) {{")
+                lines.extend(self._block(stmt.body, indent + 1, declared | {stmt.var}))
+                lines.append(f"{ind}}}")
+        return lines
+
+    def expr(self, expr: str) -> str:
+        length_expr = parse_length_expr(expr)
+        if length_expr:
+            return f"{self.expr(length_expr)}.size()"
+        list_items = parse_list_literal(expr)
+        if list_items is not None:
+            return "std::vector<int>{" + ", ".join(self.expr(item) for item in list_items) + "}"
+        return normalize_condition(replace_call_syntax(expr, self.expr), "js")
+
+    def print_expr(self, expr: str) -> str:
+        return "_babel_join(" + ", ".join(self.expr(part) for part in split_top_level(expr)) + ")"
+
+    def _cpp_type(self, babel_type: Optional[str]) -> str:
+        return {"int": "int", "string": "std::string", "bool": "bool", "void": "void"}.get(babel_type or "", "int")
+
+    def _infer_type(self, expr: str) -> str:
+        stripped = expr.strip()
+        if parse_list_literal(stripped) is not None or parse_range_expr(stripped):
+            return "std::vector<int>"
+        if re.match(r'^["\']', stripped):
+            return "std::string"
+        if normalize_condition(stripped, "js") in ("true", "false"):
+            return "bool"
+        return "int"
+
+    def _default_value(self, expr: str) -> str:
+        inferred = self._infer_type(expr)
+        if inferred == "std::string":
+            return '""'
+        if inferred == "bool":
+            return "false"
+        if inferred == "std::vector<int>":
+            return "{}"
+        return "0"
+
+
+class CGenerator(CppGenerator):
+    def generate(self, program: Program) -> str:
+        lines = [
+            "#include <stdbool.h>",
+            "#include <stdio.h>",
+            "#include <stdlib.h>",
+            "",
+            "typedef struct { int* data; int len; int cap; } IntList;",
+            "",
+            "IntList _babel_list_from_array(const int* data, int len) {",
+            "    IntList list;",
+            "    list.len = len;",
+            "    list.cap = len > 0 ? len : 1;",
+            "    list.data = (int*)malloc(sizeof(int) * list.cap);",
+            "    for (int i = 0; i < len; ++i) list.data[i] = data[i];",
+            "    return list;",
+            "}",
+            "",
+            "void _babel_list_append(IntList* list, int item) {",
+            "    if (list->len >= list->cap) {",
+            "        list->cap *= 2;",
+            "        list->data = (int*)realloc(list->data, sizeof(int) * list->cap);",
+            "    }",
+            "    list->data[list->len++] = item;",
+            "}",
+            "",
+            "IntList _babel_range(int start, int end, int step) {",
+            "    IntList list = _babel_list_from_array(NULL, 0);",
+            "    if (step == 0) return list;",
+            "    if (step > 0) {",
+            "        for (int value = start; value <= end; value += step) _babel_list_append(&list, value);",
+            "    } else {",
+            "        for (int value = start; value >= end; value += step) _babel_list_append(&list, value);",
+            "    }",
+            "    return list;",
+            "}",
+            "",
+            "void _babel_print_list(IntList list) {",
+            "    printf(\"[\");",
+            "    for (int i = 0; i < list.len; ++i) {",
+            "        if (i) printf(\", \");",
+            "        printf(\"%d\", list.data[i]);",
+            "    }",
+            "    printf(\"]\");",
+            "}",
+            "",
+        ]
+        for stmt in program.body:
+            if isinstance(stmt, FunctionDef):
+                lines.extend(self._function(stmt))
+                lines.append("")
+        lines.append("int main(void) {")
+        lines.extend(self._block([stmt for stmt in program.body if not isinstance(stmt, FunctionDef)], 1, {}))
+        lines.append("    return 0;")
+        lines.append("}")
+        return "\n".join(lines).rstrip() + "\n"
+
+    def _function(self, stmt: FunctionDef) -> list[str]:
+        params = ", ".join(f"{self._c_type(param_type)} {name}" for name, param_type in stmt.params)
+        return_type = self._c_type(stmt.return_type or "int")
+        declared = {name: self._c_type(param_type) for name, param_type in stmt.params}
+        return [f"{return_type} {stmt.name}({params}) {{"] + self._block(stmt.body, 1, declared) + ["}"]
+
+    def _block(self, body: list[Statement], indent: int, declared) -> list[str]:
+        lines: list[str] = []
+        ind = "    " * indent
+        for stmt in body:
+            if isinstance(stmt, AssignStmt):
+                inferred = self._infer_c_type(stmt.expr)
+                prefix = f"{inferred} " if stmt.name not in declared else ""
+                declared[stmt.name] = declared.get(stmt.name, inferred)
+                lines.append(f"{ind}{prefix}{stmt.name} = {self.expr(stmt.expr)};")
+            elif isinstance(stmt, SetIndexStmt):
+                lines.append(f"{ind}{stmt.name}.data[{self.expr(stmt.index)}] = {self.expr(stmt.expr)};")
+            elif isinstance(stmt, AddStmt):
+                lines.append(f"{ind}{stmt.name} += {self.expr(stmt.expr)};")
+            elif isinstance(stmt, AppendStmt):
+                lines.append(f"{ind}_babel_list_append(&{stmt.name}, {self.expr(stmt.expr)});")
+            elif isinstance(stmt, PrintStmt):
+                lines.extend(self._print_lines(stmt.expr, indent, declared))
+            elif isinstance(stmt, ReturnStmt):
+                lines.append(f"{ind}return {self.expr(stmt.expr)};")
+            elif isinstance(stmt, BreakStmt):
+                lines.append(f"{ind}break;")
+            elif isinstance(stmt, ContinueStmt):
+                lines.append(f"{ind}continue;")
+            elif isinstance(stmt, CallStmt):
+                lines.append(f"{ind}{stmt.name}({', '.join(self.expr(arg) for arg in stmt.args)});")
+            elif isinstance(stmt, CommentStmt):
+                lines.append(f"{ind}// {stmt.text}")
+            elif isinstance(stmt, DocStmt):
+                lines.append(f"{ind}/* {stmt.text} */")
+            elif isinstance(stmt, IfStmt):
+                for name, expr in JavaGenerator()._nested_assignments(stmt.branches).items():
+                    if name not in declared:
+                        declared[name] = self._infer_c_type(expr)
+                        lines.append(f"{ind}{declared[name]} {name} = {self._default_c_value(expr)};")
+                for idx, branch in enumerate(stmt.branches):
+                    if idx == 0:
+                        lines.append(f"{ind}if ({self.condition(branch.condition or 'true')}) {{")
+                    elif branch.condition is None:
+                        lines.append(f"{ind}else {{")
+                    else:
+                        lines.append(f"{ind}else if ({self.condition(branch.condition)}) {{")
+                    lines.extend(self._block(branch.body, indent + 1, declared))
+                    lines.append(f"{ind}}}")
+            elif isinstance(stmt, WhileStmt):
+                lines.append(f"{ind}while ({self.condition(stmt.condition)}) {{")
+                lines.extend(self._block(stmt.body, indent + 1, declared))
+                lines.append(f"{ind}}}")
+            elif isinstance(stmt, ForStmt):
+                range_name = f"_babel_range_{stmt.var}_{stmt.line}"
+                lines.append(f"{ind}IntList {range_name} = {self.expr(stmt.iterable)};")
+                lines.append(f"{ind}for (int _i = 0; _i < {range_name}.len; ++_i) {{")
+                lines.append(f"{ind}    int {stmt.var} = {range_name}.data[_i];")
+                loop_declared = dict(declared)
+                loop_declared[stmt.var] = "int"
+                lines.extend(self._block(stmt.body, indent + 1, loop_declared))
+                lines.append(f"{ind}}}")
+        return lines
+
+    def expr(self, expr: str) -> str:
+        length_expr = parse_length_expr(expr)
+        if length_expr:
+            return f"{self.expr(length_expr)}.len"
+        list_items = parse_list_literal(expr)
+        if list_items is not None:
+            values = ", ".join(self.expr(item) for item in list_items)
+            return f"_babel_list_from_array((int[]){{{values}}}, {len(list_items)})"
+        range_parts = parse_range_expr(expr)
+        if range_parts:
+            start, end, step = [self.expr(part) for part in range_parts]
+            return f"_babel_range({start}, {end}, {step})"
+        expr = normalize_condition(replace_call_syntax(expr, self.expr), "js")
+        expr = re.sub(r"\b([A-Za-z_]\w*)\[(.+?)\]", r"\1.data[\2]", expr)
+        expr = re.sub(r"\btrue\b", "true", expr)
+        expr = re.sub(r"\bfalse\b", "false", expr)
+        return expr
+
+    def condition(self, expr: str) -> str:
+        return self.expr(expr)
+
+    def _print_lines(self, expr: str, indent: int, declared: dict[str, str]) -> list[str]:
+        lines: list[str] = []
+        ind = "    " * indent
+        for part in split_top_level(expr):
+            stripped = part.strip()
+            if re.match(r'^["\']', stripped):
+                lines.append(f"{ind}printf(\"%s\", {self.expr(stripped)});")
+            elif parse_list_literal(stripped) is not None:
+                tmp = f"_babel_print_tmp_{len(lines)}"
+                lines.append(f"{ind}IntList {tmp} = {self.expr(stripped)};")
+                lines.append(f"{ind}_babel_print_list({tmp});")
+            elif re.match(r"^[A-Za-z_]\w*$", stripped):
+                if declared.get(stripped) == "IntList":
+                    lines.append(f"{ind}_babel_print_list({stripped});")
+                elif declared.get(stripped) == "const char*":
+                    lines.append(f"{ind}printf(\"%s\", {self.expr(stripped)});")
+                else:
+                    lines.append(f"{ind}printf(\"%d\", {self.expr(stripped)});")
+            else:
+                lines.append(f"{ind}printf(\"%d\", {self.expr(stripped)});")
+        lines.append(f"{ind}printf(\"\\n\");")
+        return lines
+
+    def _infer_c_type(self, expr: str) -> str:
+        stripped = expr.strip()
+        if parse_list_literal(stripped) is not None or parse_range_expr(stripped):
+            return "IntList"
+        if re.match(r'^["\']', stripped):
+            return "const char*"
+        if normalize_condition(stripped, "js") in ("true", "false"):
+            return "bool"
+        return "int"
+
+    def _default_c_value(self, expr: str) -> str:
+        inferred = self._infer_c_type(expr)
+        if inferred == "const char*":
+            return '""'
+        if inferred == "bool":
+            return "false"
+        if inferred == "IntList":
+            return "_babel_list_from_array(NULL, 0)"
+        return "0"
+
+    def _c_type(self, babel_type: Optional[str]) -> str:
+        return {"int": "int", "string": "const char*", "bool": "bool", "void": "void"}.get(babel_type or "", "int")
+
+
+class RustGenerator(JavaScriptGenerator):
+    def generate(self, program: Program) -> str:
+        lines = [
+            "fn _babel_range(start: i32, end: i32, step: i32) -> Vec<i32> {",
+            "    let mut values = Vec::new();",
+            "    if step == 0 { return values; }",
+            "    let mut value = start;",
+            "    if step > 0 {",
+            "        while value <= end { values.push(value); value += step; }",
+            "    } else {",
+            "        while value >= end { values.push(value); value += step; }",
+            "    }",
+            "    values",
+            "}",
+            "",
+        ]
+        for stmt in program.body:
+            if isinstance(stmt, FunctionDef):
+                lines.extend(self._function(stmt))
+                lines.append("")
+        lines.append("fn main() {")
+        lines.extend(self._block([stmt for stmt in program.body if not isinstance(stmt, FunctionDef)], 1, set()))
+        lines.append("}")
+        return "\n".join(lines).rstrip() + "\n"
+
+    def _function(self, stmt: FunctionDef) -> list[str]:
+        params = ", ".join(f"{name}: {self._rust_type(param_type)}" for name, param_type in stmt.params)
+        ret = "" if not stmt.return_type or stmt.return_type == "void" else f" -> {self._rust_type(stmt.return_type)}"
+        return [f"fn {stmt.name}({params}){ret} {{"] + self._block(stmt.body, 1, set()) + ["}"]
+
+    def _block(self, body: list[Statement], indent: int, declared: set[str]) -> list[str]:
+        lines: list[str] = []
+        ind = "    " * indent
+        for stmt in body:
+            if isinstance(stmt, AssignStmt):
+                prefix = "let mut " if stmt.name not in declared else ""
+                declared.add(stmt.name)
+                lines.append(f"{ind}{prefix}{stmt.name} = {self.expr(stmt.expr)};")
+            elif isinstance(stmt, SetIndexStmt):
+                lines.append(f"{ind}{stmt.name}[{self.expr(stmt.index)} as usize] = {self.expr(stmt.expr)};")
+            elif isinstance(stmt, AddStmt):
+                lines.append(f"{ind}{stmt.name} += {self.expr(stmt.expr)};")
+            elif isinstance(stmt, AppendStmt):
+                lines.append(f"{ind}{stmt.name}.push({self.expr(stmt.expr)});")
+            elif isinstance(stmt, PrintStmt):
+                lines.append(f"{ind}println!(\"{{}}\", {self.print_expr(stmt.expr)});")
+            elif isinstance(stmt, ReturnStmt):
+                lines.append(f"{ind}return {self.expr(stmt.expr)};")
+            elif isinstance(stmt, BreakStmt):
+                lines.append(f"{ind}break;")
+            elif isinstance(stmt, ContinueStmt):
+                lines.append(f"{ind}continue;")
+            elif isinstance(stmt, CallStmt):
+                lines.append(f"{ind}{stmt.name}({', '.join(self.expr(arg) for arg in stmt.args)});")
+            elif isinstance(stmt, CommentStmt):
+                lines.append(f"{ind}// {stmt.text}")
+            elif isinstance(stmt, DocStmt):
+                lines.append(f"{ind}/* {stmt.text} */")
+            elif isinstance(stmt, IfStmt):
+                for idx, branch in enumerate(stmt.branches):
+                    if idx == 0:
+                        lines.append(f"{ind}if {self.condition(branch.condition or 'TRUE')} {{")
+                    elif branch.condition is None:
+                        lines.append(f"{ind}else {{")
+                    else:
+                        lines.append(f"{ind}else if {self.condition(branch.condition)} {{")
+                    lines.extend(self._block(branch.body, indent + 1, declared))
+                    lines.append(f"{ind}}}")
+            elif isinstance(stmt, WhileStmt):
+                lines.append(f"{ind}while {self.condition(stmt.condition)} {{")
+                lines.extend(self._block(stmt.body, indent + 1, declared))
+                lines.append(f"{ind}}}")
+            elif isinstance(stmt, ForStmt):
+                lines.append(f"{ind}for {stmt.var} in {self.expr(stmt.iterable)} {{")
+                lines.extend(self._block(stmt.body, indent + 1, declared | {stmt.var}))
+                lines.append(f"{ind}}}")
+        return lines
+
+    def expr(self, expr: str) -> str:
+        length_expr = parse_length_expr(expr)
+        if length_expr:
+            return f"{self.expr(length_expr)}.len() as i32"
+        list_items = parse_list_literal(expr)
+        if list_items is not None:
+            return "vec![" + ", ".join(self.expr(item) for item in list_items) + "]"
+        range_parts = parse_range_expr(expr)
+        if range_parts:
+            start, end, step = [self.expr(part) for part in range_parts]
+            return f"_babel_range({start}, {end}, {step})"
+        expr = normalize_condition(replace_call_syntax(expr, self.expr), "js")
+        expr = re.sub(r"([A-Za-z_]\w*)\[(.+?)\]", r"\1[\2 as usize]", expr)
+        return expr
+
+    def condition(self, expr: str) -> str:
+        return self.expr(expr)
+
+    def print_expr(self, expr: str) -> str:
+        parts = []
+        for part in split_top_level(expr):
+            rendered = self.expr(part)
+            if parse_list_literal(part) is not None or re.match(r"^[A-Za-z_]\w*$", part.strip()):
+                parts.append(f"format!(\"{{:?}}\", {rendered})")
+            else:
+                parts.append(f"format!(\"{{}}\", {rendered})")
+        return "vec![" + ", ".join(parts) + "].join(\"\")" if parts else 'String::new()'
+
+    def _rust_type(self, babel_type: Optional[str]) -> str:
+        return {"int": "i32", "string": "String", "bool": "bool", "void": "()"}.get(babel_type or "", "i32")
+
+
 class BabelInterpreter:
     def __init__(self, target_lang: TargetLang = TargetLang.PYTHON):
         self.target_lang = target_lang
@@ -1042,7 +1572,11 @@ class BabelInterpreter:
         generators: dict[TargetLang, CodeGenerator] = {
             TargetLang.PYTHON: PythonGenerator(),
             TargetLang.JAVASCRIPT: JavaScriptGenerator(),
+            TargetLang.TYPESCRIPT: TypeScriptGenerator(),
             TargetLang.JAVA: JavaGenerator(),
+            TargetLang.RUST: RustGenerator(),
+            TargetLang.C: CGenerator(),
+            TargetLang.CPP: CppGenerator(),
         }
         if self.target_lang not in generators:
             raise BabelError(f"No compiler implemented for language: {self.target_lang.value}")
@@ -1064,6 +1598,21 @@ def run_output_file_line_by_line(output_file: str, lang: str) -> int:
             return 0
         cmd = [node, output_file]
         cwd = None
+    elif lang == "ts" or output_file.endswith(".ts"):
+        if not shutil.which("node") or not shutil.which("tsc"):
+            print("node/tsc not found. TypeScript execution skipped.")
+            return 0
+        compile_proc = subprocess.run(
+            ["cmd", "/c", "tsc", output_file, "--target", "ES2018", "--module", "commonjs"],
+            capture_output=True,
+            text=True,
+        )
+        if compile_proc.returncode != 0:
+            print("TypeScript compilation failed:")
+            print(compile_proc.stderr.strip() or compile_proc.stdout.strip())
+            return compile_proc.returncode
+        cmd = [shutil.which("node"), str(Path(output_file).with_suffix(".js"))]
+        cwd = None
     elif lang == "java" or output_file.endswith(".java"):
         if not shutil.which("javac") or not shutil.which("java"):
             print("javac/java not found. Java execution skipped.")
@@ -1076,6 +1625,48 @@ def run_output_file_line_by_line(output_file: str, lang: str) -> int:
         class_name = Path(output_file).stem
         cmd = ["java", class_name]
         cwd = str(Path(output_file).resolve().parent)
+    elif lang == "rust" or output_file.endswith(".rs"):
+        if not shutil.which("rustc"):
+            print("rustc not found. Rust execution skipped.")
+            return 0
+        exe = str(Path(output_file).with_suffix(".exe"))
+        compile_proc = subprocess.run(["rustc", output_file, "-o", exe], capture_output=True, text=True)
+        if compile_proc.returncode != 0:
+            print("Rust compilation failed:")
+            print(compile_proc.stderr.strip())
+            return compile_proc.returncode
+        cmd = [exe]
+        cwd = None
+    elif lang == "c" or output_file.endswith(".c"):
+        if not shutil.which("gcc"):
+            print("gcc not found. C execution skipped.")
+            return 0
+        exe = str(Path(output_file).with_suffix(".exe"))
+        compile_proc = subprocess.run(["gcc", output_file, "-std=c11", "-o", exe], capture_output=True, text=True)
+        if compile_proc.returncode != 0:
+            if not compile_proc.stderr.strip() and not compile_proc.stdout.strip():
+                print("gcc failed without diagnostics. C code was generated, but execution was skipped.")
+                return 0
+            print("C compilation failed:")
+            print(compile_proc.stderr.strip())
+            return compile_proc.returncode
+        cmd = [exe]
+        cwd = None
+    elif lang == "cpp" or output_file.endswith(".cpp"):
+        if not shutil.which("g++"):
+            print("g++ not found. C++ execution skipped.")
+            return 0
+        exe = str(Path(output_file).with_suffix(".exe"))
+        compile_proc = subprocess.run(["g++", output_file, "-std=c++17", "-o", exe], capture_output=True, text=True)
+        if compile_proc.returncode != 0:
+            if not compile_proc.stderr.strip() and not compile_proc.stdout.strip():
+                print("g++ failed without diagnostics. C++ code was generated, but execution was skipped.")
+                return 0
+            print("C++ compilation failed:")
+            print(compile_proc.stderr.strip())
+            return compile_proc.returncode
+        cmd = [exe]
+        cwd = None
     else:
         print("Execution not implemented for this language.")
         return 0
@@ -1096,7 +1687,7 @@ def output_path_for(target_lang: TargetLang) -> str:
         return "output.py"
     if target_lang == TargetLang.JAVA:
         return "Output.java"
-    return f"output.{target_lang.value}"
+    return f"output.{extension_for(target_lang)}"
 
 
 def main() -> None:

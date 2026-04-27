@@ -11,9 +11,11 @@ from .java_style import JavaStyle
 class TargetLang(Enum):
     PYTHON = "python"
     JAVASCRIPT = "js"
+    TYPESCRIPT = "ts"
     C = "c"
     CPP = "cpp"
     JAVA = "java"
+    RUST = "rust"
 
     @property
     def style_class(self) -> Optional[Type[LanguageStyle]]:
@@ -31,10 +33,12 @@ class RulesFactory:
     _rules_map = {
         TargetLang.PYTHON: PythonRules,
         TargetLang.JAVASCRIPT: JavaScriptRules,
+        TargetLang.TYPESCRIPT: JavaScriptRules,
         TargetLang.JAVA: JavaRules,
+        TargetLang.C: JavaScriptRules,
+        TargetLang.CPP: JavaScriptRules,
+        TargetLang.RUST: JavaScriptRules,
         # Add other language rules as they're implemented
-        # TargetLang.C: CRules,
-        # TargetLang.CPP: CPPRules,
     }
 
     @classmethod
