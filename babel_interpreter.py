@@ -1030,6 +1030,13 @@ class BabelInterpreter:
     def run(self, code: str) -> list[str]:
         return BabelRuntimeInterpreter(self.parse(code)).run()
 
+    def check(self, code: str) -> list[str]:
+        try:
+            self.parse(code)
+        except BabelError as exc:
+            return [str(exc)]
+        return []
+
     def compile(self, code: str, output_file: Optional[str] = None) -> str:
         program = self.parse(code)
         generators: dict[TargetLang, CodeGenerator] = {
@@ -1106,6 +1113,15 @@ def main() -> None:
         if mode == "run":
             for line in BabelInterpreter().run(code):
                 print(line)
+            return
+
+        if mode == "check":
+            diagnostics = BabelInterpreter().check(code)
+            if diagnostics:
+                for diagnostic in diagnostics:
+                    print(diagnostic, file=sys.stderr)
+                sys.exit(1)
+            print("No syntax problems found.")
             return
 
         target_lang = TargetLang(mode)

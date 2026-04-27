@@ -35,6 +35,14 @@ def run_interpreter():
         source = tmp_path / "program.bbl"
         source.write_text(bbl_text, encoding="utf-8")
 
+        check_result = subprocess.run(
+            [sys.executable, str(INTERPRETER), str(source), "check"],
+            cwd=tmp,
+            capture_output=True,
+            text=True,
+            timeout=20,
+        )
+
         compile_result = subprocess.run(
             [sys.executable, str(INTERPRETER), str(source), lang],
             cwd=tmp,
@@ -55,6 +63,7 @@ def run_interpreter():
         return jsonify(
             {
                 "status": status,
+                "diagnostics": check_result.stderr.strip().splitlines(),
                 "compiledCode": "\n".join(compiled_code),
                 "executionOutput": "\n".join(execution_output),
                 "outputLines": compiled_code + ["--- Execution Output ---"] + execution_output,

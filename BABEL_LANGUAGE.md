@@ -99,4 +99,5 @@ python babel_interpreter.py test.bbl python
 python babel_interpreter.py test.bbl js
 python babel_interpreter.py test.bbl java
 python babel_interpreter.py test.bbl run
+python babel_interpreter.py test.bbl check
 ```

@@ -84,6 +84,7 @@ const runButton = document.getElementById("run-button");
 const statusLine = document.getElementById("status");
 const compiledCode = document.getElementById("compiled-code");
 const executionOutput = document.getElementById("execution-output");
+const diagnosticsOutput = document.getElementById("diagnostics-output");
 const compiledLabel = document.getElementById("compiled-label");
 const exampleList = document.getElementById("example-list");
 
@@ -134,6 +135,7 @@ async function compileAndRun() {
     compiledLabel.textContent = languageLabels[lang];
     compiledCode.textContent = "";
     executionOutput.textContent = "";
+    diagnosticsOutput.textContent = "Checking...";
 
     try {
         const response = await fetch("/run_interpreter", {
@@ -147,8 +149,11 @@ async function compileAndRun() {
         const data = await response.json();
         compiledCode.textContent = data.compiledCode || "";
         executionOutput.textContent = data.executionOutput || "(no output)";
+        diagnosticsOutput.textContent = data.diagnostics && data.diagnostics.length
+            ? data.diagnostics.join("\n")
+            : "No problems detected.";
         setStatus(data.status === "ok" ? "Run complete" : "Run failed", data.status === "ok" ? "ready" : "error");
-        showTab(data.status === "ok" ? "compiled" : "output");
+        showTab(data.diagnostics && data.diagnostics.length ? "diagnostics" : "compiled");
     } catch (error) {
         setStatus("Backend unavailable", "error");
         executionOutput.textContent = [

@@ -82,6 +82,11 @@ class BabelCoreTests(unittest.TestCase):
         output = BabelInterpreter().run(LISTS)
         self.assertEqual(output, ["Numbers: [1, 20, 3, 4]", "Second: 20", "Length: 4"])
 
+    def test_check_reports_syntax_errors(self):
+        diagnostics = BabelInterpreter().check("IF TRUE\n    PRINT \"missing end\"")
+        self.assertEqual(len(diagnostics), 1)
+        self.assertIn("IF missing END IF", diagnostics[0])
+
     def test_compiled_targets_execute(self):
         expectations = {
             TargetLang.PYTHON: ([sys.executable], "output.py"),

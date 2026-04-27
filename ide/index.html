@@ -67,6 +67,7 @@
             <div class="tabs" role="tablist">
                 <button class="tab active" data-tab="compiled">Compiled</button>
                 <button class="tab" data-tab="output">Output</button>
+                <button class="tab" data-tab="diagnostics">Diagnostics</button>
                 <button class="tab" data-tab="guide">Guide</button>
             </div>
 
@@ -84,6 +85,14 @@
                     <span>Program stdout and compiler messages</span>
                 </div>
                 <pre id="execution-output"></pre>
+            </div>
+
+            <div id="diagnostics-tab" class="tab-panel">
+                <div class="panel-header">
+                    <h2>Diagnostics</h2>
+                    <span>Syntax and compiler feedback</span>
+                </div>
+                <pre id="diagnostics-output">No problems detected.</pre>
             </div>
 
             <div id="guide-tab" class="tab-panel guide">
