@@ -230,7 +230,7 @@ int main(void) {
 
 ### Reading the charts honestly
 
-Babel is **about the same size as Python**, a little ahead of JavaScript and Rust, and well under half of Java and C. If shortness were the whole story, Python would already have won.
+Babel is **about the same size as Python and JavaScript** (a few characters either way), a little under Rust, and roughly 40 to 60 percent of Java and C. If shortness were the whole story, Python would already have won.
 
 The real difference is in how many things you have to *know and remember* to write those lines. Look at what the Java and C versions needed that had nothing to do with the idea: a class wrapper, `main`, `#include`, array lengths worked out by hand, format codes like `%d` and `%g`, casts like `(double)` so that the average isn't rounded down. Babel (like Python) lets you say the idea and moves on.
 

@@ -118,7 +118,7 @@ The same program in six languages, run and checked to print identical output (fu
 
 ![Source size for the sum program](docs/img/size_sum.svg)
 
-Babel is about as short as Python and well under half the size of Java or C, but the real saving is what you *don't* have to remember: wrappers, types, casts, format codes and memory.
+Babel is about as short as Python and JavaScript and roughly half the size of Java or C, but the real saving is what you *don't* have to remember: wrappers, types, casts, format codes and memory.
 
 ## The deeper idea: one meaning, many languages
 
