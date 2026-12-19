@@ -1,0 +1,15 @@
+COMMENT Test importing Python libraries
+COMMENT This demonstrates using Python's math library through Babel
+
+IMPORT math
+
+SET pi_value TO math.pi
+PRINT "Pi: " + pi_value
+
+SET square_root TO math.sqrt(16)
+PRINT "Square root of 16: " + square_root
+
+SET sine_val TO math.sin(math.pi / 2)
+PRINT "Sin(π/2): " + sine_val
+
+PRINT "Python imports work!"

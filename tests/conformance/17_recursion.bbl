@@ -1,0 +1,11 @@
+function fib(n: int) -> int
+    if n <= 1
+        return n
+    return fib(n - 1) + fib(n - 2)
+function fact(n: int) -> int
+    if n <= 1
+        return 1
+    return n * fact(n - 1)
+print fib(10)
+print fact(6)
+print CALL fib WITH 6 - 1 + CALL fib WITH 6 - 2

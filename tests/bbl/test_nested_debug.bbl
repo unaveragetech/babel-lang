@@ -1,0 +1,11 @@
+DEFINE add(a: int, b: int) -> int
+    RETURN a + b
+END FUNCTION
+
+DEFINE multiply(x: int, y: int) -> int
+    RETURN x * y
+END FUNCTION
+
+SET result TO CALL add WITH 2 AND CALL multiply WITH 3 AND 4
+SET verification TO result
+PRINT "Result is: " + verification

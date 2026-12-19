@@ -1,0 +1,4 @@
+function half(n: int) -> float
+    return n / 2
+print half(5)
+print half(4)

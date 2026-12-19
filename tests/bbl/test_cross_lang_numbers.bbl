@@ -1,0 +1,45 @@
+COMMENT Cross-language test without string functions
+COMMENT Tests features that work reliably across all languages
+
+DEFINE add(a: int, b: int) -> int
+    RETURN a + b
+END FUNCTION
+
+DEFINE multiply(x: int, y: int) -> int
+    RETURN x * y
+END FUNCTION
+
+COMMENT Test function calls
+SET sum_result TO CALL add WITH 10 AND 20
+PRINT "10 + 20 = " + sum_result
+
+SET product_result TO CALL multiply WITH 5 AND 6
+PRINT "5 * 6 = " + product_result
+
+COMMENT Test arrays
+SET arr TO [10, 20, 30, 40, 50]
+PRINT "Array length: " + LENGTH OF arr
+
+COMMENT Test loops
+SET sum TO 0
+FOR i IN arr
+    SET sum TO sum + i
+END FOR
+PRINT "Sum of array: " + sum
+
+COMMENT Test conditionals
+SET x TO 15
+IF x > 10
+    PRINT "x is greater than 10"
+ELSE
+    PRINT "x is not greater than 10"
+END IF
+
+COMMENT Test while loop
+SET count TO 0
+WHILE count < 3
+    PRINT "Loop count: " + count
+    SET count TO count + 1
+END WHILE
+
+PRINT "Cross-language tests completed!"

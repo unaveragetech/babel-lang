@@ -16,4 +16,4 @@ output.java
 output.python
 Output.java
 Output.class
-test_results.txt
+**/test_results.txt

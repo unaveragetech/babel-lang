@@ -1,0 +1,4 @@
+COMMENT Test string concatenation with type coercion
+SET num TO 42
+SET msg TO "Value: " + num
+PRINT msg

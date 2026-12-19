@@ -1,0 +1,3 @@
+COMMENT Test before
+SET x TO 10
+COMMENT Test after

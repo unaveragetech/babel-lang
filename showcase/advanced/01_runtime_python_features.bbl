@@ -1,0 +1,13 @@
+COMMENT Advanced 01: Python runtime features (IMPORT + ADDRESS OF + DEREF)
+IMPORT math
+
+SET value TO 81
+SET root TO math.sqrt(value)
+
+SET count TO 10
+SET pointer TO ADDRESS OF count
+SET DEREF pointer TO 42
+
+PRINT "sqrt(81)=" + root
+PRINT "count=" + count
+PRINT "deref(pointer)=" + DEREF pointer

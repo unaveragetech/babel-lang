@@ -1,0 +1,3 @@
+COMMENT only: python
+IMPORT math
+print math.sqrt(81)

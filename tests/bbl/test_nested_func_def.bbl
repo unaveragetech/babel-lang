@@ -1,0 +1,10 @@
+DEFINE outer_func(x: int) -> int
+    DEFINE inner_func(y: int) -> int
+        RETURN y * 2
+    END FUNCTION
+    SET inner_result TO CALL inner_func WITH x
+    RETURN inner_result + 1
+END FUNCTION
+
+SET result TO CALL outer_func WITH 5
+PRINT result

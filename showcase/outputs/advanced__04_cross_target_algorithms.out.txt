@@ -1,0 +1,8 @@
+script: showcase\advanced\04_cross_target_algorithms.bbl
+returncode: 0
+
+--- STDOUT ---
+sum of primes in [2,30]=129
+
+--- STDERR ---
+

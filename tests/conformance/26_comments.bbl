@@ -1,0 +1,5 @@
+COMMENT full line
+DOC a doc line
+x = 1 // trailing
+print x COMMENT also trailing
+print "a // not a comment"

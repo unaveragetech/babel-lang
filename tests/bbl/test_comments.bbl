@@ -1,0 +1,71 @@
+DOC This is documentation at program level
+DOC Multiple documentation lines are supported
+
+COMMENT This is a regular comment
+
+DEFINE documented_function(x: int, y: int) -> int
+    DOC This function adds two numbers
+    COMMENT And here is a regular comment inside the function
+    RETURN x + y
+END FUNCTION
+
+COMMENT Test 1: Call documented function
+SET result TO CALL documented_function WITH 5 AND 3
+PRINT "Result: " + result
+
+COMMENT Test 2: Inline comments should be stripped
+SET value TO 42 COMMENT This is an inline comment
+
+COMMENT Test 3: Documentation preservation
+DOC Function with rich documentation
+DEFINE complex_function(a: int, b: int, c: int) -> int
+    DOC Multiplies a by b then adds c
+    DOC This is a multi-line doc
+    SET product TO a * b
+    RETURN product + c
+END FUNCTION
+
+SET complex_result TO CALL complex_function WITH 2 AND 3 AND 10
+PRINT "Complex result: " + complex_result
+
+COMMENT Test 4: Comments with special characters
+COMMENT Here's a comment with special chars: !@#$%^&*()
+
+COMMENT Test 5: Comments with quotes
+COMMENT This has "quotes" and 'single' quotes inside
+
+COMMENT Test 6: Nested function documentation
+DEFINE outer_func(x: int) -> int
+    DOC Outer function documentation
+    DEFINE inner_func(y: int) -> int
+        DOC Inner function documentation
+        RETURN y * 2
+    END FUNCTION
+    SET inner_result TO CALL inner_func WITH x
+    RETURN inner_result + 1
+END FUNCTION
+
+SET nested_result TO CALL outer_func WITH 5
+PRINT "Nested result: " + nested_result
+
+COMMENT Test 7: Comment with empty lines should be handled
+COMMENT Line 1
+COMMENT Line 2
+
+COMMENT Test 8: Documentation in loops
+FOR i IN RANGE 1 TO 3
+    COMMENT Loop iteration
+    PRINT "Iteration: " + i
+END FOR
+
+COMMENT Test 9: Comments before and after statements
+COMMENT Comment before
+SET x TO 10
+COMMENT Comment after
+
+COMMENT Test 10: Multiple comments in a row
+COMMENT First comment
+COMMENT Second comment
+COMMENT Third comment
+
+PRINT "Comment and documentation tests completed!"

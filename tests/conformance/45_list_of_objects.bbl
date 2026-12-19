@@ -1,0 +1,14 @@
+CLASS Dog
+    DEFINE init(self, name: string) -> void
+        SET self.name TO name
+    END FUNCTION
+    DEFINE speak(self) -> string
+        RETURN self.name + " says woof"
+    END FUNCTION
+END CLASS
+dogs = []
+append NEW Dog WITH "Rex" to dogs
+append NEW Dog WITH "Fido" to dogs
+for each d in dogs
+    print CALL d.speak
+print LENGTH OF dogs

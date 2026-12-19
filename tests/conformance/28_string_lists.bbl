@@ -1,0 +1,6 @@
+names = ["Ada", "Bob", "Cy"]
+print names[1]
+append "Di" to names
+print LENGTH OF names
+for each n in names
+    print "hi " + n

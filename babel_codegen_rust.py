@@ -1,0 +1,426 @@
+"""Rust target (typed). See babel_codegen.py for the shared walker.
+
+Ownership rules the generator follows so any Babel program compiles:
+  * lists and objects are shared references, `Rc<RefCell<..>>`, exactly like Python:
+    assigning, passing or returning one shares it, and a change is seen everywhere;
+  * strings and numbers are plain values;
+  * a function, method or constructor that reads a global gets it as an extra
+    by-value parameter (they never change globals, so the value is exact).
+Every mutation computes its value first and borrows second, so a RefCell is never
+borrowed twice at once.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+from babel_codegen import CodegenError, Emitter, is_list, is_obj
+from babel_typer import BOOL, FLOAT, INT, STRING, VOID, FuncInfo, tree
+
+_SHOW = [
+    "trait Show { fn show(&self) -> String; }",
+    "impl Show for i32 { fn show(&self) -> String { self.to_string() } }",
+    "impl Show for bool { fn show(&self) -> String { self.to_string() } }",
+    "impl Show for String { fn show(&self) -> String { self.clone() } }",
+    "impl Show for f64 {",
+    "    fn show(&self) -> String {",
+    '        if self.fract() == 0.0 && self.abs() < 1e15 { format!("{}", *self as i64) } else { format!("{}", self) }',
+    "    }",
+    "}",
+    "impl<T: Show> Show for Vec<T> {",
+    "    fn show(&self) -> String {",
+    "        let parts: Vec<String> = self.iter().map(|v| v.show()).collect();",
+    '        format!("[{}]", parts.join(", "))',
+    "    }",
+    "}",
+    "impl<T: Show> Show for Rc<RefCell<T>> { fn show(&self) -> String { self.borrow().show() } }",
+]
+
+_HELPERS: dict[str, list[str]] = {
+    "Show": _SHOW,
+    "_babel_mod": ["fn _babel_mod(a: i32, b: i32) -> i32 { ((a % b) + b) % b }"],
+    "_babel_fmod": ["fn _babel_fmod(a: f64, b: f64) -> f64 { a - b * (a / b).floor() }"],
+    "_babel_range": [
+        "fn _babel_range(start: i32, end: i32, step: i32) -> Rc<RefCell<Vec<i32>>> {",
+        "    let mut values = Vec::new();",
+        '    if step == 0 { panic!("RANGE step cannot be 0"); }',
+        "    let mut v = start;",
+        "    if step > 0 { while v <= end { values.push(v); v += step; } }",
+        "    else { while v >= end { values.push(v); v += step; } }",
+        "    Rc::new(RefCell::new(values))",
+        "}",
+    ],
+    "_babel_set": ["fn _babel_set(b: &Rc<RefCell<Vec<i32>>>, i: i32, v: i32) -> i32 { b.borrow_mut()[i as usize] = v; v }"],
+}
+
+
+class RustEmitter(Emitter):
+    ext = "rs"
+    self_name = "self"
+    reserved = {
+        "as", "async", "await", "break", "const", "continue", "crate", "dyn", "else", "enum", "extern", "false",
+        "fn", "for", "if", "impl", "in", "let", "loop", "match", "mod", "move", "mut", "pub", "ref", "return",
+        "self", "Self", "static", "struct", "super", "trait", "true", "type", "unsafe", "use", "where", "while",
+        "abstract", "become", "box", "do", "final", "macro", "override", "priv", "typeof", "unsized", "virtual",
+        "yield", "try", "main", "Show", "String", "Vec", "Option", "Some", "None", "Box", "Default", "Clone", "Rc",
+        "RefCell",
+    }
+
+    def __init__(self, program: Any):
+        super().__init__(program)
+        self._tmp = 0
+
+    def tmp(self, prefix: str) -> str:
+        self._tmp += 1
+        return f"_{prefix}{self._tmp}"
+
+    def comment(self, text: str) -> str:
+        return "// " + text.replace("\n", " ")
+
+    # -- types -----------------------------------------------------------------
+    def tn(self, t: Any) -> str:
+        if t == INT:
+            return "i32"
+        if t == FLOAT:
+            return "f64"
+        if t == STRING:
+            return "String"
+        if t == BOOL:
+            return "bool"
+        if t == VOID:
+            return "()"
+        if is_list(t):
+            return f"Rc<RefCell<Vec<{self.tn(t[1])}>>>"
+        if is_obj(t):
+            return f"Rc<RefCell<{t[1]}>>"
+        return "i32"
+
+    def default(self, t: Any) -> str:
+        if t == INT:
+            return "0"
+        if t == FLOAT:
+            return "0.0"
+        if t == STRING:
+            return "String::new()"
+        if t == BOOL:
+            return "false"
+        if is_list(t):
+            return "Rc::new(RefCell::new(Vec::new()))"
+        return f"Rc::new(RefCell::new({t[1]}::default()))"
+
+    @staticmethod
+    def copy_type(t: Any) -> bool:
+        return t in (INT, FLOAT, BOOL, VOID)
+
+    # -- program -----------------------------------------------------------------
+    def generate(self) -> str:
+        for cls in self.ty.classes.values():
+            self.emit_class(cls)
+            self.w()
+        for info in self.ty.funcs.values():
+            self.emit_function(info)
+            self.w()
+        self.scope = self.ty.main
+        self.w("fn main() {")
+        self.level += 1
+        for name, t in self.ty.main.vars.items():
+            if name not in self.ty.main.loop_vars:
+                self.w(f"let mut {self.name(name)}: {self.tn(t)} = {self.default(t)};")
+        self.block(self.top_level())
+        self.level -= 1
+        self.w("}")
+        body = "\n".join(self.out).rstrip()
+        head = ["#![allow(warnings)]", "use std::cell::RefCell;", "use std::rc::Rc;", ""]
+        used = body + ("\nShow" if "Show::show" in body else "")
+        helpers = self.gate(_HELPERS, used)
+        return "\n".join(head + helpers + [""]) + "\n" + body + "\n"
+
+    def params_code(self, info: FuncInfo) -> str:
+        parts = [f"mut {self.name(name)}: {self.tn(t)}" for name, t in info.params]
+        for g in sorted(info.reads):
+            parts.append(f"mut {self.name(g)}: {self.tn(self.ty.main.vars[g])}")
+        return ", ".join(parts)
+
+    def hidden_args(self, info: FuncInfo) -> list[str]:
+        return [self.name(g) + ("" if self.copy_type(self.ty.main.vars[g]) else ".clone()") for g in sorted(info.reads)]
+
+    def locals_of(self, info: FuncInfo) -> None:
+        params = {p[0] for p in info.params}
+        for name, t in info.vars.items():
+            if name in params or name in info.loop_vars or name == "self":
+                continue
+            self.w(f"let mut {self.name(name)}: {self.tn(t)} = {self.default(t)};")
+
+    def body(self, info: FuncInfo) -> None:
+        self.scope = info
+        self.level += 1
+        self.locals_of(info)
+        self.block(info.node.body)
+        if info.ret != VOID and not (info.node.body and type(info.node.body[-1]).__name__ == "ReturnStmt"):
+            self.w(f'panic!("function `{info.name}` ended without RETURN");')
+        self.level -= 1
+
+    def emit_function(self, info: FuncInfo) -> None:
+        self.self_name = "self"
+        ret = "" if info.ret == VOID else f" -> {self.tn(info.ret)}"
+        self.w(f"fn {self.name(info.name)}({self.params_code(info)}){ret} {{")
+        self.body(info)
+        self.w("}")
+
+    def emit_class(self, cls: Any) -> None:
+        self.w("#[derive(Default, Clone)]")
+        self.w(f"struct {cls.name} {{")
+        for fname, ft in cls.fields.items():
+            self.w(f"    {self.name(fname)}: {self.tn(ft)},")
+        self.w("}")
+        self.w(f"impl {cls.name} {{")
+        self.level += 1
+        wrap = f"Rc<RefCell<{cls.name}>>"
+        if cls.init:
+            self.self_name = "obj"
+            self.w(f"fn new({self.params_code(cls.init)}) -> {wrap} {{")
+            self.level += 1
+            self.w(f"let mut obj = {cls.name}::default();")
+            self.level -= 1
+            self.body(cls.init)
+            self.level += 1
+            self.w("Rc::new(RefCell::new(obj))")
+            self.level -= 1
+            self.w("}")
+        else:
+            self.w(f"fn new() -> {wrap} {{ Rc::new(RefCell::new({cls.name}::default())) }}")
+        self.self_name = "self"
+        for m in cls.methods.values():
+            ret = "" if m.ret == VOID else f" -> {self.tn(m.ret)}"
+            params = self.params_code(m)
+            self.w(f"fn {self.name(m.name)}(&mut self{', ' + params if params else ''}){ret} {{")
+            self.body(m)
+            self.w("}")
+        self.level -= 1
+        self.w("}")
+
+    # -- places and values -------------------------------------------------------
+    def is_self(self, node: tuple) -> bool:
+        return node[0] == "name" and node[1] in ("self", "this")
+
+    def rc(self, node: tuple) -> str:
+        """An Rc (list or object) place, without cloning it."""
+        kind = node[0]
+        if kind == "name":
+            return self.x_name(node)
+        if kind == "attr":
+            return self.field(node)
+        if kind == "index":
+            return self.element(node)
+        return self.expr(node)
+
+    def field(self, n: tuple) -> str:
+        if self.is_self(n[1]):
+            return f"{self.self_name}.{self.name(n[2])}"
+        return f"{self.rc(n[1])}.borrow().{self.name(n[2])}"
+
+    def element(self, n: tuple) -> str:
+        return f"{self.rc(n[1])}.borrow()[({self.expr(n[2])}) as usize]"
+
+    def expr(self, node: tuple) -> str:
+        code = super().expr(node)
+        if node[0] in ("name", "attr", "index") and not self.copy_type(self.tt(node)):
+            return f"{code}.clone()"
+        return code
+
+    def x_name(self, n: tuple) -> str:
+        if n[1] in ("self", "this"):
+            return self.self_name
+        return self.name(n[1])
+
+    def x_attr(self, n: tuple) -> str:
+        return self.field(n)
+
+    def x_index(self, n: tuple) -> str:
+        if self.tt(n[1]) == STRING:
+            return f"({self.expr(n[1])}.chars().nth(({self.expr(n[2])}) as usize).unwrap().to_string())"
+        return self.element(n)
+
+    def coerce(self, code: str, src: Any, dst: Any) -> str:
+        if dst == FLOAT and src == INT:
+            return f"(({code}) as f64)"
+        return code
+
+    # -- statements ----------------------------------------------------------------
+    def s_ReturnStmt(self, s: Any) -> None:
+        if self.scope.cls and self.scope.name.lower() in ("init", "constructor"):
+            self.w("return Rc::new(RefCell::new(obj));")
+            return
+        if s.expr:
+            node = tree(s.expr)
+            self.w(f"return {self.val(node, self.scope.ret)};")
+        else:
+            self.w("return;")
+
+    def s_AssignStmt(self, s: Any) -> None:
+        node = tree(s.expr)
+        self.w(f"{self.name(s.name)} = {self.val(node, self.scope.vars.get(s.name))};")
+
+    def s_SetAttrStmt(self, s: Any) -> None:
+        node = tree(s.expr)
+        target = tree(s.target)
+        if target[0] != "attr":
+            raise CodegenError("cannot assign to this target")
+        v = self.tmp("v")
+        value = self.val(node, self.tt(target))
+        if self.is_self(target[1]):
+            self.w(f"{{ let {v} = {value}; {self.self_name}.{self.name(target[2])} = {v}; }}")
+        else:
+            self.w(f"{{ let {v} = {value}; {self.rc(target[1])}.borrow_mut().{self.name(target[2])} = {v}; }}")
+
+    def s_SetIndexStmt(self, s: Any) -> None:
+        base = tree(s.name)
+        value = tree(s.expr)
+        bt = self.tt(base)
+        elem = bt[1] if is_list(bt) else INT
+        i, v = self.tmp("i"), self.tmp("v")
+        self.w(f"{{ let {i} = {self.expr(tree(s.index))}; let {v} = {self.val(value, elem)}; {self.rc(base)}.borrow_mut()[{i} as usize] = {v}; }}")
+
+    def s_AddStmt(self, s: Any) -> None:
+        node = tree(s.expr)
+        t = self.scope.vars.get(s.name) or self.ty.main.vars.get(s.name)
+        self.w(f"{self.name(s.name)} += {self.val(node, t)};")
+
+    def s_AppendStmt(self, s: Any) -> None:
+        value = tree(s.expr)
+        target = tree(s.name)
+        bt = self.tt(target)
+        elem = bt[1] if is_list(bt) else INT
+        v = self.tmp("v")
+        self.w(f"{{ let {v} = {self.val(value, elem)}; {self.rc(target)}.borrow_mut().push({v}); }}")
+
+    def s_PrintStmt(self, s: Any) -> None:
+        node = tree(s.expr)
+        self.w(f'println!("{{}}", {self.show(self.expr(node), self.tt(node))});')
+
+    def show(self, code: str, t: Any) -> str:
+        return code if t == STRING else f"Show::show(&({code}))"
+
+    def s_ForStmt(self, s: Any) -> None:
+        it = tree(s.iterable)
+        var = self.name(s.var)
+        holder = self.tmp("it")
+        self.w(f"let {holder} = {self.rc(it)}.borrow().clone();")
+        self.w(f"for {var} in {holder} {{")
+        self.level += 1
+        self.block(s.body)
+        self.level -= 1
+        self.w("}")
+
+    # -- expressions -----------------------------------------------------------------
+    def x_num(self, n: tuple) -> str:
+        return repr(n[1])
+
+    def str_lit(self, value: str) -> str:
+        return f"String::from({super().str_lit(value)})"
+
+    def x_list(self, n: tuple) -> str:
+        elem = self.tt(n)[1]
+        if not n[1]:
+            return "Rc::new(RefCell::new(Vec::new()))"
+        return "Rc::new(RefCell::new(vec![" + ", ".join(self.val(e, elem) for e in n[1]) + "]))"
+
+    def x_len(self, n: tuple) -> str:
+        if self.tt(n[1]) == STRING:
+            return f"({self.expr(n[1])}.len() as i32)"
+        return f"({self.rc(n[1])}.borrow().len() as i32)"
+
+    def x_range(self, n: tuple) -> str:
+        step = self.expr(n[3]) if n[3] is not None else "1"
+        return f"_babel_range({self.expr(n[1])}, {self.expr(n[2])}, {step})"
+
+    def x_new(self, n: tuple) -> str:
+        cls = self.ty.classes[n[1]]
+        params = cls.init.params if cls.init else []
+        args = [self.val(a, p[1]) for a, p in zip(n[2], params)]
+        if cls.init:
+            args += self.hidden_args(cls.init)
+        return f"{n[1]}::new({', '.join(args)})"
+
+    def num_pair(self, a: str, lt: Any, b: str, rt: Any):
+        if lt == FLOAT and rt == INT:
+            return a, f"(({b}) as f64)"
+        if lt == INT and rt == FLOAT:
+            return f"(({a}) as f64)", b
+        return a, b
+
+    def arith(self, op: str, a: str, lt: Any, b: str, rt: Any) -> str:
+        a, b = self.num_pair(a, lt, b, rt)
+        return f"({a} {op} {b})"
+
+    def div(self, a: str, lt: Any, b: str, rt: Any) -> str:
+        return f"((({a}) as f64) / (({b}) as f64))"
+
+    def mod(self, a: str, lt: Any, b: str, rt: Any) -> str:
+        if lt == INT and rt == INT:
+            return f"_babel_mod({a}, {b})"
+        return f"_babel_fmod((({a}) as f64), (({b}) as f64))"
+
+    def power(self, a: str, lt: Any, b: str, rt: Any) -> str:
+        if lt == INT and rt == INT:
+            return f"(({a}).pow(({b}) as u32))"
+        return f"((({a}) as f64).powf(({b}) as f64))"
+
+    def concat(self, parts: list) -> str:
+        pieces = [code if t == STRING else self.show(code, t) for code, t in parts]
+        return 'format!("' + "{}" * len(pieces) + '", ' + ", ".join(pieces) + ")"
+
+    def compare(self, op: str, left: tuple, right: tuple) -> str:
+        if op in ("in", "not in"):
+            return super().compare(op, left, right)
+        lt = self.tt(left)
+        if (is_list(lt) or is_obj(lt)) and op in ("==", "!="):
+            same = f"Rc::ptr_eq(&{self.rc(left)}, &{self.rc(right)})"
+            return same if op == "==" else f"(!{same})"
+        a, b = self.expr(left), self.expr(right)
+        a, b = self.num_pair(a, lt, b, self.tt(right))
+        return f"({a} {op} {b})"
+
+    def contains(self, seq: str, seq_type: Any, item: str) -> str:
+        return f"{seq}.borrow().contains(&{item})"
+
+    def call_user(self, fname: str, args: list[tuple]) -> str:
+        info = self.ty.funcs[fname]
+        parts = [self.val(a, p[1]) for a, p in zip(args, info.params)] + self.hidden_args(info)
+        return f"{self.name(fname)}({', '.join(parts)})"
+
+    def call_method(self, base: tuple, method: str, args: list[tuple]) -> str:
+        bt = self.tt(base)
+        info = self.ty.classes[bt[1]].methods[method]
+        temps = []
+        parts = []
+        for a, p in zip(args, info.params):
+            t = self.tmp("a")
+            temps.append(f"let {t} = {self.val(a, p[1])};")
+            parts.append(t)
+        parts += self.hidden_args(info)
+        recv = self.self_name if self.is_self(base) else f"{self.rc(base)}.borrow_mut()"
+        call = f"{recv}.{self.name(method)}({', '.join(parts)})"
+        return "{ " + " ".join(temps) + " " + call + " }" if temps else call
+
+    def call_builtin(self, fname: str, args: list[tuple]) -> str:
+        a = [self.expr(x) for x in args]
+        if fname == "MEM_NEW":
+            return f"Rc::new(RefCell::new(vec![0; ({a[0]}) as usize]))"
+        if fname == "MEM_GET":
+            return f"{self.rc(args[0])}.borrow()[({a[1]}) as usize]"
+        if fname == "MEM_SET":
+            return f"_babel_set(&{self.rc(args[0])}, {a[1]}, {a[2]})"
+        if fname in ("MEM_LEN", "len"):
+            return self.x_len(("len", args[0]))
+        t = self.tt(args[0])
+        cast = "f64" if t == FLOAT else "i32"
+        if fname == "abs":
+            return f"(({a[0]}) as {cast}).abs()"
+        if fname in ("min", "max"):
+            return f"(({a[0]}) as {cast}).{fname}(({a[1]}) as {cast})"
+        return super().call_builtin(fname, args)
+
+
+def generate_rust(program: Any) -> str:
+    return RustEmitter(program).generate()

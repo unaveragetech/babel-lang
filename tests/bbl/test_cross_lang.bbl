@@ -1,0 +1,35 @@
+COMMENT Test cross-language compilation
+COMMENT A simple program that should work in all target languages
+
+DEFINE factorial(n: int) -> int
+    IF n = 1
+        RETURN 1
+    ELSE
+        RETURN n * CALL factorial WITH n + -1
+    END IF
+END FUNCTION
+
+DEFINE fibonacci(n: int) -> int
+    IF n <= 1
+        RETURN n
+    ELSE
+        SET a TO CALL fibonacci WITH n + -1
+        SET b TO CALL fibonacci WITH n + -2
+        RETURN a + b
+    END IF
+END FUNCTION
+
+COMMENT Main program
+PRINT "Factorial of 5: " + CALL factorial WITH 5
+PRINT "Fibonacci of 7: " + CALL fibonacci WITH 7
+
+SET numbers TO [1, 2, 3, 4, 5]
+PRINT "Array length: " + LENGTH OF numbers
+
+SET counter TO 0
+FOR i IN numbers
+    SET counter TO counter + i
+END FOR
+PRINT "Sum of array: " + counter
+
+PRINT "Program completed!"

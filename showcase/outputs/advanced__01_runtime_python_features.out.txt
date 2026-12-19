@@ -1,0 +1,10 @@
+script: showcase\advanced\01_runtime_python_features.bbl
+returncode: 0
+
+--- STDOUT ---
+sqrt(81)=9.0
+count=42
+deref(pointer)=42
+
+--- STDERR ---
+

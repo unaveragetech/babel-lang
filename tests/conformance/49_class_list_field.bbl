@@ -1,0 +1,16 @@
+CLASS Bag
+    DEFINE init(self) -> void
+        SET self.items TO []
+    END FUNCTION
+    DEFINE put(self, v: int) -> void
+        APPEND v TO self.items
+    END FUNCTION
+    DEFINE count(self) -> int
+        RETURN LENGTH OF self.items
+    END FUNCTION
+END CLASS
+bag = NEW Bag
+CALL bag.put WITH 4
+CALL bag.put WITH 5
+print CALL bag.count
+print bag.items

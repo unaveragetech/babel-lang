@@ -1,0 +1,11 @@
+CLASS Cell
+    DEFINE init(self, v: int) -> void
+        SET self.v TO v
+    END FUNCTION
+END CLASS
+function bump(c: Cell)
+    c.v = c.v + 10
+x = NEW Cell WITH 1
+bump(x)
+bump(x)
+print x.v

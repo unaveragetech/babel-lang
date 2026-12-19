@@ -1,0 +1,5 @@
+SET x TO 10
+
+SET result TO CALL double WITH x
+
+PRINT "done"

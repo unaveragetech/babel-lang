@@ -1,0 +1,12 @@
+script: showcase\basic\03_conditionals_loops.bbl
+returncode: 0
+
+--- STDOUT ---
+Grade: B
+Range sum 1..5: 15
+Tick 0
+Tick 1
+Tick 2
+
+--- STDERR ---
+

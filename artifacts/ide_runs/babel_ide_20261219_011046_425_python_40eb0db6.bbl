@@ -1,0 +1,5 @@
+DEFINE announce(message: string) -> void
+    PRINT "Babel says: " + message
+END FUNCTION
+
+CALL announce WITH "write once, translate everywhere"

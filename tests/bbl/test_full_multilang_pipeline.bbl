@@ -1,0 +1,150 @@
+COMMENT ============================================
+COMMENT 1. Utility Functions
+COMMENT ============================================
+
+DEFINE double(n: int) -> int
+    RETURN n * 2
+END FUNCTION
+
+DEFINE clamp(x: int, lo: int, hi: int) -> int
+    IF x < lo
+        RETURN lo
+    END IF
+    IF x > hi
+        RETURN hi
+    END IF
+    RETURN x
+END FUNCTION
+
+DEFINE sum_array(xs: array[int]) -> int
+    SET total: int TO 0
+    FOR i IN RANGE 0 TO LENGTH OF xs - 1
+        ADD xs[i] TO total
+    END FOR
+    RETURN total
+END FUNCTION
+
+DEFINE max_array(xs: array[int]) -> int
+    SET m: int TO xs[0]
+    FOR i IN RANGE 1 TO LENGTH OF xs - 1
+        IF xs[i] > m
+            SET m TO xs[i]
+        END IF
+    END FOR
+    RETURN m
+END FUNCTION
+
+COMMENT ============================================
+COMMENT 2. Class Example
+COMMENT ============================================
+
+CLASS Counter
+    DEFINE init(self, seed: int) -> void
+        SET self.value TO seed
+    END FUNCTION
+
+    DEFINE inc(self, d: int) -> int
+        SET self.value TO self.value + d
+        RETURN self.value
+    END FUNCTION
+
+    DEFINE read(self) -> int
+        RETURN self.value
+    END FUNCTION
+END CLASS
+
+COMMENT ============================================
+COMMENT 3. Array Transformations
+COMMENT ============================================
+
+SET xs: array[int] TO [3, 7, 12, 18, 25, 31, 4]
+SET doubled: array[int] TO []
+SET clamped: array[int] TO []
+
+FOR i IN RANGE 0 TO LENGTH OF xs - 1
+    SET v TO xs[i]
+
+    SET dv TO CALL double WITH v
+    APPEND dv TO doubled
+
+    SET cv TO CALL clamp WITH v AND 0 AND 20
+    APPEND cv TO clamped
+END FOR
+
+SET original_sum TO CALL sum_array WITH xs
+SET doubled_sum TO CALL sum_array WITH doubled
+SET clamped_sum TO CALL sum_array WITH clamped
+SET original_max TO CALL max_array WITH xs
+
+PRINT "Original=" + xs
+PRINT "Doubled=" + doubled
+PRINT "Clamped=" + clamped
+
+PRINT "Original sum=" + original_sum
+PRINT "Doubled sum=" + doubled_sum
+PRINT "Clamped sum=" + clamped_sum
+PRINT "Original max=" + original_max
+
+COMMENT ============================================
+COMMENT 4. Counter Class Usage
+COMMENT ============================================
+
+SET c TO NEW Counter WITH 10
+SET counter_start TO CALL c.read
+PRINT "Counter start=" + counter_start
+
+FOR step IN RANGE 1 TO 5
+    SET step_value TO CALL c.inc WITH step
+    PRINT "inc step " + step + ": " + step_value
+END FOR
+
+SET counter_final TO CALL c.read
+PRINT "Counter final=" + counter_final
+
+COMMENT ============================================
+COMMENT 5. Memory Buffer Demonstration
+COMMENT ============================================
+
+SET buf TO CALL MEM_NEW WITH 6
+
+SET slot0 TO original_sum
+SET slot1 TO doubled_sum
+SET slot2 TO clamped_sum
+SET slot3 TO original_max
+SET slot4 TO counter_final
+SET slot5 TO 999
+
+CALL MEM_SET WITH buf AND 0 AND slot0
+CALL MEM_SET WITH buf AND 1 AND slot1
+CALL MEM_SET WITH buf AND 2 AND slot2
+CALL MEM_SET WITH buf AND 3 AND slot3
+CALL MEM_SET WITH buf AND 4 AND slot4
+CALL MEM_SET WITH buf AND 5 AND slot5
+
+SET buf_len TO CALL MEM_LEN WITH buf
+SET b0 TO CALL MEM_GET WITH buf AND 0
+SET b1 TO CALL MEM_GET WITH buf AND 1
+SET b2 TO CALL MEM_GET WITH buf AND 2
+SET b3 TO CALL MEM_GET WITH buf AND 3
+SET b4 TO CALL MEM_GET WITH buf AND 4
+SET b5 TO CALL MEM_GET WITH buf AND 5
+
+PRINT "buf_len=" + buf_len
+PRINT "buf[0]=" + b0
+PRINT "buf[1]=" + b1
+PRINT "buf[2]=" + b2
+PRINT "buf[3]=" + b3
+PRINT "buf[4]=" + b4
+PRINT "buf[5]=" + b5
+
+COMMENT ============================================
+COMMENT 6. Final Summary
+COMMENT ============================================
+
+PRINT "Summary:"
+PRINT "  original sum=" + original_sum
+PRINT "  doubled sum=" + doubled_sum
+PRINT "  clamped sum=" + clamped_sum
+PRINT "  max original=" + original_max
+PRINT "  counter final=" + counter_final
+PRINT "  memory slots=" + buf_len

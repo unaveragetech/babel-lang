@@ -54,15 +54,8 @@ class VisualRuntime {
             // Simulate Python execution (just echo the line for now)
             let line = this.targetLines[this.targetPointer];
             if (line.trim().startsWith("print(")) {
-                // Try to eval the print statement (dangerous in real code, here just for demo)
                 let msg = line.replace(/^print\((.*)\)$/, "$1");
-                try {
-                    // eslint-disable-next-line no-eval
-                    let val = eval(msg);
-                    this.targetOutput.push(val);
-                } catch {
-                    this.targetOutput.push(msg);
-                }
+                this.targetOutput.push(String(parsePreviewValue(msg)));
             }
             this.targetPointer++;
         }
@@ -85,6 +78,20 @@ class VisualRuntime {
     stop() {
         this.running = false;
     }
+}
+
+function parsePreviewValue(expr) {
+    const value = expr.trim();
+    if ((value.startsWith('"') && value.endsWith('"')) || (value.startsWith("'") && value.endsWith("'"))) {
+        return value.slice(1, -1);
+    }
+    if (/^-?\d+(\.\d+)?$/.test(value)) {
+        return Number(value);
+    }
+    if (/^(true|false)$/i.test(value)) {
+        return value.toLowerCase() === "true";
+    }
+    return value;
 }
 
 // UI integration for IDE (assumes you have #babel-code, #target-code, #babel-output, #target-output, #step-btn, #run-btn)

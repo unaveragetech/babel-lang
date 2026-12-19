@@ -1,0 +1,101 @@
+DOC String handling and manipulation tests
+
+COMMENT Test string literals with different quote styles
+SET single TO 'single quotes'
+SET double TO "double quotes"
+PRINT "Single: " + single
+PRINT "Double: " + double
+
+COMMENT Test string concatenation
+SET first TO "Hello"
+SET second TO "World"
+SET greeting TO first + " " + second
+PRINT greeting
+
+COMMENT Test string with numbers
+SET year TO 2024
+SET message TO "The year is " + year
+PRINT message
+
+COMMENT Test empty string
+SET empty TO ""
+PRINT "Empty string length: " + LENGTH OF empty
+
+COMMENT Test string with special characters
+SET special TO "!@#$%^&*()"
+PRINT "Special chars: " + special
+
+COMMENT Test newline and tab handling (if supported)
+SET with_escape TO "Line1\nLine2\tTabbed"
+PRINT with_escape
+
+COMMENT Test quote escaping
+SET escaped_quote TO "He said \"Hello\""
+PRINT escaped_quote
+
+COMMENT Test backslash escaping
+SET path_like TO "C:\\Users\\Name\\File.txt"
+PRINT path_like
+
+COMMENT Test string operations
+SET text TO "Hello World"
+PRINT "Original: " + text
+PRINT "Length: " + LENGTH OF text
+
+COMMENT Test string case conversion (if supported by target)
+SET upper_text TO "hello" COMMENT uppercase may not work
+SET lower_text TO "HELLO" COMMENT lowercase may not work
+PRINT "Text: " + upper_text
+
+COMMENT Test string slicing (if supported)
+SET sentence TO "The quick brown fox"
+COMMENT Slicing might look like sentence[0:3] or similar
+
+COMMENT Test string repetition (if supported)
+COMMENT SET repeated TO "abc" * 3
+
+COMMENT Test very long string
+SET long_string TO "Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor incididunt ut labore et dolore magna aliqua. Ut enim ad minim veniam, quis nostrud exercitation ullamco laboris nisi ut aliquip ex ea commodo consequat."
+PRINT "Long string length: " + LENGTH OF long_string
+
+COMMENT Test numeric string conversion
+SET num_str TO "123"
+SET calculated TO num_str + 10
+PRINT "Numeric string + 10: " + calculated
+
+COMMENT Test string comparison
+SET str1 TO "apple"
+SET str2 TO "apple"
+SET str3 TO "banana"
+IF str1 = str2
+    PRINT "String equality works: PASS"
+END IF
+
+COMMENT Test string in conditions
+IF "test" = "test"
+    PRINT "Direct string comparison: PASS"
+END IF
+
+COMMENT Test empty string in condition
+IF empty = ""
+    PRINT "Empty string comparison: PASS"
+END IF
+
+COMMENT Multiple string concatenations
+SET a TO "1"
+SET b TO "2"
+SET c TO "3"
+SET combined TO a + b + c
+PRINT "Concatenated: " + combined
+
+COMMENT Test whitespace handling
+SET spaces TO "   text   "
+PRINT "[" + spaces + "]"
+
+COMMENT String with numbers formatted as text
+SET phone TO "555-1234"
+SET area_code TO "202"
+SET full_number TO area_code + "-" + phone
+PRINT "Phone: " + full_number
+
+PRINT "String tests completed!"

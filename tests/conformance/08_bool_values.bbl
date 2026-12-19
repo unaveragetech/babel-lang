@@ -1,0 +1,6 @@
+t = TRUE
+f = FALSE
+print t
+print f
+print t = TRUE
+print f = TRUE

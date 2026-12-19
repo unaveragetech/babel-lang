@@ -1,0 +1,5 @@
+name = "Ada"
+if name = "Ada"
+    print "match"
+if name != "Bob"
+    print "different"

@@ -1,0 +1,6 @@
+﻿DEFINE add(a: int, b: int) -> int
+    RETURN a + b
+END FUNCTION
+
+SET result: int TO CALL add WITH 5 AND 10
+PRINT result

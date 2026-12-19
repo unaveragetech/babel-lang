@@ -1,0 +1,12 @@
+script: showcase\basic\02_variables_math.bbl
+returncode: 0
+
+--- STDOUT ---
+a=12
+b=8
+total=20
+product=96
+average=10.0
+
+--- STDERR ---
+

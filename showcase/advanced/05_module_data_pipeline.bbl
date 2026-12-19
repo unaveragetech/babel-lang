@@ -1,0 +1,17 @@
+COMMENT Advanced 05: module orchestration with IMPORT BABEL
+IMPORT BABEL "./modules/math_tools.bbl" AS math_tools
+IMPORT BABEL "./modules/data_tools.bbl" AS data_tools
+
+SET samples TO [5, 8, 13, 21, 34]
+SET total TO data_tools.sum_values(samples)
+SET peak TO data_tools.max_value(samples)
+SET avg_floor TO data_tools.mean_floor(samples)
+
+SET n TO 7
+SET triangular TO math_tools.sum_to_n(n)
+
+PRINT "samples=" + samples
+PRINT "total=" + total
+PRINT "peak=" + peak
+PRINT "avg_floor=" + avg_floor
+PRINT "sum_to_n(" + n + ")=" + triangular

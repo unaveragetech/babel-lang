@@ -1,0 +1,10 @@
+CLASS Person
+    DEFINE init(self, name: string) -> void
+        SET self.name TO name
+    END FUNCTION
+    DEFINE greet(self) -> string
+        RETURN "Hi " + self.name
+    END FUNCTION
+END CLASS
+p = NEW Person WITH "Ada"
+print CALL p.greet

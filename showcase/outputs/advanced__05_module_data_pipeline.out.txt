@@ -1,0 +1,12 @@
+script: showcase\advanced\05_module_data_pipeline.bbl
+returncode: 0
+
+--- STDOUT ---
+samples=[5, 8, 13, 21, 34]
+total=81
+peak=34
+avg_floor=16.2
+sum_to_n(7)=28
+
+--- STDERR ---
+

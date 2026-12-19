@@ -1,0 +1,6 @@
+COMMENT only: python
+count = 10
+p = ADDRESS OF count
+SET DEREF p TO 42
+print count
+print DEREF p

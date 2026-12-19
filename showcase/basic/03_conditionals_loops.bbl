@@ -1,0 +1,22 @@
+COMMENT Basic 03: conditionals, FOR, WHILE
+SET score TO 87
+
+IF score >= 90
+    PRINT "Grade: A"
+ELSE IF score >= 80
+    PRINT "Grade: B"
+ELSE
+    PRINT "Grade: C"
+END IF
+
+SET sum TO 0
+FOR n IN RANGE 1 TO 5
+    ADD n TO sum
+END FOR
+PRINT "Range sum 1..5: " + sum
+
+SET tick TO 0
+WHILE tick < 3
+    PRINT "Tick " + tick
+    ADD 1 TO tick
+END WHILE

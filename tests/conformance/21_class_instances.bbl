@@ -1,0 +1,12 @@
+CLASS Box
+    DEFINE init(self, n: int) -> void
+        SET self.n TO n
+    END FUNCTION
+    DEFINE get(self) -> int
+        RETURN self.n
+    END FUNCTION
+END CLASS
+a = NEW Box WITH 1
+b = NEW Box WITH 2
+print CALL a.get
+print CALL b.get

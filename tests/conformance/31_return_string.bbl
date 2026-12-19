@@ -1,0 +1,6 @@
+function label(n: int) -> string
+    if n = 0
+        return "zero"
+    return "many"
+print label(0)
+print label(3)

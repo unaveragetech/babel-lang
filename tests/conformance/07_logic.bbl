@@ -1,0 +1,11 @@
+x = 5
+if x > 3 AND x < 10
+    print "and ok"
+if x < 3 OR x = 5
+    print "or ok"
+if NOT (x = 4)
+    print "not ok"
+if x != 5
+    print "bad"
+else
+    print "ne ok"

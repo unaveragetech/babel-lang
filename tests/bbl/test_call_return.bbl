@@ -1,0 +1,6 @@
+DEFINE create_array() -> list
+    RETURN [1, 2, 3]
+END FUNCTION
+
+SET result TO CALL create_array()
+PRINT result

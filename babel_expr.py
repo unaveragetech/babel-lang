@@ -1,0 +1,518 @@
+"""Babel expression parser and evaluator.
+
+Turns an expression such as
+
+    CALL fib WITH n - 1 + CALL fib WITH n - 2
+    LENGTH OF scores - 1
+    RANGE 1 TO 10 STEP 2
+    NEW Counter WITH 10
+    x = 3 AND NOT done
+
+into a small tree, and evaluates that tree directly. No text rewriting and no
+Python eval. The tree is plain tuples so other tools (checkers, code
+generators) can walk it:
+
+    ("num", 3)            ("str", "hi")          ("bool", True)
+    ("name", "x")         ("list", [e...])       ("dict", [(k, v)...])
+    ("un", op, e)         ("bin", op, l, r)      ("and", l, r)   ("or", l, r)
+    ("cmp", first, [(op, e)...])                 ("not", e)
+    ("call", fn_expr, [e...])                    ("attr", e, "name")
+    ("index", e, i)       ("slice", e, lo, hi)
+    ("new", "Class", [e...])                     ("len", e)
+    ("range", start, end, step)
+    ("addr", "name")      ("deref", e)
+
+Rules worth knowing:
+  * `=` is equality; `!=`, `<`, `<=`, `>`, `>=`, `IN`, `NOT IN` also work.
+  * `AND`, `OR`, `NOT` are the logical words. Keywords are case-insensitive.
+  * `CALL f WITH a AND b`: AND separates arguments. A `+` followed by CALL ends
+    the argument list, so `CALL f WITH n - 1 + CALL f WITH n - 2` is f(n-1) + f(n-2).
+  * Inside brackets or parentheses everything is an ordinary expression.
+  * `+` joins text when either side is text: "n=" + 1 + 2 is "n=12", 1 + 2 is 3.
+"""
+
+from __future__ import annotations
+
+import ast
+import re
+from typing import Any, Callable, Optional
+
+
+class ExprError(Exception):
+    """The expression is not valid Babel."""
+
+
+class ExprNameError(ExprError):
+    def __init__(self, name: str):
+        super().__init__(name)
+        self.name = name
+
+
+_TOKEN_RE = re.compile(
+    r"""
+    (?P<ws>\s+)
+  | (?P<num>\d+\.\d+(?:[eE][+-]?\d+)?|\d+(?:[eE][+-]?\d+)?)
+  | (?P<str>"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*')
+  | (?P<name>[A-Za-z_]\w*)
+  | (?P<op>\*\*|==|!=|<>|<=|>=|[-+*/%<>=()\[\]{},.:])
+    """,
+    re.VERBOSE,
+)
+
+
+def tokenize(text: str) -> list[tuple[str, Any]]:
+    tokens: list[tuple[str, Any]] = []
+    pos = 0
+    while pos < len(text):
+        m = _TOKEN_RE.match(text, pos)
+        if not m:
+            raise ExprError(f"unexpected character `{text[pos]}`")
+        pos = m.end()
+        kind = m.lastgroup
+        if kind == "ws":
+            continue
+        value = m.group()
+        if kind == "num":
+            tokens.append(("num", float(value) if re.search(r"[.eE]", value) else int(value)))
+        elif kind == "str":
+            try:
+                tokens.append(("str", ast.literal_eval(value)))
+            except (ValueError, SyntaxError) as exc:
+                raise ExprError(f"bad text literal {value}") from exc
+        else:
+            tokens.append((kind, value))
+    tokens.append(("end", None))
+    return tokens
+
+
+_CMP_OPS = {"=": "==", "==": "==", "!=": "!=", "<>": "!=", "<": "<", "<=": "<=", ">": ">", ">=": ">="}
+
+
+class _Parser:
+    def __init__(self, tokens: list[tuple[str, Any]]):
+        self.t = tokens
+        self.i = 0
+
+    # -- token helpers -----------------------------------------------------
+    def peek(self, offset: int = 0) -> tuple[str, Any]:
+        return self.t[min(self.i + offset, len(self.t) - 1)]
+
+    def next(self) -> tuple[str, Any]:
+        tok = self.t[self.i]
+        if tok[0] != "end":
+            self.i += 1
+        return tok
+
+    def is_op(self, value: str, offset: int = 0) -> bool:
+        kind, v = self.peek(offset)
+        return kind == "op" and v == value
+
+    def is_word(self, word: str, offset: int = 0) -> bool:
+        kind, v = self.peek(offset)
+        return kind == "name" and v.upper() == word
+
+    def expect_op(self, value: str) -> None:
+        if not self.is_op(value):
+            raise ExprError(f"expected `{value}` but found {self.describe()}")
+        self.next()
+
+    def expect_word(self, word: str) -> None:
+        if not self.is_word(word):
+            raise ExprError(f"expected {word} but found {self.describe()}")
+        self.next()
+
+    def describe(self) -> str:
+        kind, v = self.peek()
+        return "the end of the expression" if kind == "end" else f"`{v}`"
+
+    # -- grammar -------------------------------------------------------------
+    def parse(self) -> tuple:
+        if self.peek()[0] == "end":
+            raise ExprError("nothing to evaluate")
+        node = self.or_expr(False)
+        if self.peek()[0] != "end":
+            raise ExprError(f"unexpected {self.describe()}")
+        return node
+
+    def or_expr(self, in_args: bool) -> tuple:
+        node = self.and_expr(in_args)
+        while self.is_word("OR"):
+            self.next()
+            node = ("or", node, self.and_expr(in_args))
+        return node
+
+    def and_expr(self, in_args: bool) -> tuple:
+        node = self.not_expr(in_args)
+        while self.is_word("AND"):
+            # In an argument list, AND separates arguments unless a CALL follows.
+            if in_args and not self.is_word("CALL", 1):
+                break
+            self.next()
+            node = ("and", node, self.not_expr(in_args))
+        return node
+
+    def not_expr(self, in_args: bool) -> tuple:
+        if self.is_word("NOT") and not self.is_word("IN", 1):
+            self.next()
+            return ("not", self.not_expr(in_args))
+        return self.comparison(in_args)
+
+    def comparison(self, in_args: bool) -> tuple:
+        first = self.additive(in_args)
+        rest: list[tuple[str, tuple]] = []
+        while True:
+            kind, v = self.peek()
+            if kind == "op" and v in _CMP_OPS:
+                self.next()
+                rest.append((_CMP_OPS[v], self.additive(in_args)))
+            elif self.is_word("IN"):
+                self.next()
+                rest.append(("in", self.additive(in_args)))
+            elif self.is_word("NOT") and self.is_word("IN", 1):
+                self.next()
+                self.next()
+                rest.append(("not in", self.additive(in_args)))
+            else:
+                break
+        return ("cmp", first, rest) if rest else first
+
+    def additive(self, in_args: bool) -> tuple:
+        node = self.term()
+        while True:
+            kind, v = self.peek()
+            if kind == "op" and v in "+-":
+                if in_args and v == "+" and self.is_word("CALL", 1):
+                    break  # `CALL f WITH x + CALL g ...`: the + belongs to the outer expression
+                self.next()
+                node = ("bin", v, node, self.term())
+            else:
+                break
+        return node
+
+    def term(self) -> tuple:
+        node = self.unary()
+        while True:
+            kind, v = self.peek()
+            if kind == "op" and v in ("*", "/", "%"):
+                self.next()
+                node = ("bin", v, node, self.unary())
+            else:
+                break
+        return node
+
+    def unary(self) -> tuple:
+        kind, v = self.peek()
+        if kind == "op" and v in ("-", "+"):
+            self.next()
+            return ("un", v, self.unary())
+        return self.power()
+
+    def power(self) -> tuple:
+        base = self.postfix()
+        if self.is_op("**"):
+            self.next()
+            return ("bin", "**", base, self.unary())
+        return base
+
+    def postfix(self) -> tuple:
+        node = self.primary()
+        while True:
+            if self.is_op("("):
+                self.next()
+                node = ("call", node, self.arg_list(")"))
+            elif self.is_op("["):
+                self.next()
+                node = self.subscript(node)
+            elif self.is_op(".") and self.peek(1)[0] == "name":
+                self.next()
+                node = ("attr", node, self.next()[1])
+            else:
+                break
+        return node
+
+    def subscript(self, node: tuple) -> tuple:
+        lo = None if self.is_op(":") else self.or_expr(False)
+        if self.is_op(":"):
+            self.next()
+            hi = None if self.is_op("]") else self.or_expr(False)
+            self.expect_op("]")
+            return ("slice", node, lo, hi)
+        self.expect_op("]")
+        return ("index", node, lo)
+
+    def arg_list(self, close: str) -> list[tuple]:
+        args: list[tuple] = []
+        if self.is_op(close):
+            self.next()
+            return args
+        while True:
+            args.append(self.or_expr(False))
+            if self.is_op(","):
+                self.next()
+                continue
+            self.expect_op(close)
+            return args
+
+    def with_args(self) -> list[tuple]:
+        """Arguments after WITH: expressions separated by AND."""
+        args = [self.or_expr(True)]
+        while self.is_word("AND") and not self.is_word("CALL", 1):
+            self.next()
+            args.append(self.or_expr(True))
+        return args
+
+    def dotted_name(self) -> tuple:
+        kind, v = self.next()
+        if kind != "name":
+            raise ExprError("expected a name after CALL")
+        node: tuple = ("name", v)
+        while self.is_op(".") and self.peek(1)[0] == "name":
+            self.next()
+            node = ("attr", node, self.next()[1])
+        return node
+
+    def primary(self) -> tuple:
+        kind, v = self.peek()
+        if kind == "num":
+            self.next()
+            return ("num", v)
+        if kind == "str":
+            self.next()
+            return ("str", v)
+        if kind == "op":
+            if v == "(":
+                self.next()
+                node = self.or_expr(False)
+                self.expect_op(")")
+                return node
+            if v == "[":
+                self.next()
+                return ("list", self.arg_list("]"))
+            if v == "{":
+                self.next()
+                pairs: list[tuple[tuple, tuple]] = []
+                if self.is_op("}"):
+                    self.next()
+                    return ("dict", pairs)
+                while True:
+                    key = self.or_expr(False)
+                    self.expect_op(":")
+                    pairs.append((key, self.or_expr(False)))
+                    if self.is_op(","):
+                        self.next()
+                        continue
+                    self.expect_op("}")
+                    return ("dict", pairs)
+            raise ExprError(f"unexpected `{v}`")
+        if kind == "end":
+            raise ExprError("the expression ends too soon")
+
+        word = v.upper()
+        if word in ("TRUE", "FALSE"):
+            self.next()
+            return ("bool", word == "TRUE")
+        if word == "CALL" and self.peek(1)[0] == "name":
+            self.next()
+            target = self.dotted_name()
+            args: list[tuple] = []
+            if self.is_word("WITH"):
+                self.next()
+                args = self.with_args()
+            return ("call", target, args)
+        if word == "CALL":
+            raise ExprError("CALL needs a function name, e.g. CALL greet WITH \"Ada\"")
+        if word == "NEW" and self.peek(1)[0] == "name":
+            self.next()
+            cls = self.next()[1]
+            args = []
+            if self.is_word("WITH"):
+                self.next()
+                args = self.with_args()
+            return ("new", cls, args)
+        if word == "LENGTH" and self.is_word("OF", 1):
+            self.next()
+            self.next()
+            return ("len", self.postfix())
+        if word == "RANGE" and not self.is_op("(", 1):
+            self.next()
+            start = self.additive(False)
+            self.expect_word("TO")
+            end = self.additive(False)
+            step: Optional[tuple] = None
+            if self.is_word("STEP"):
+                self.next()
+                step = self.additive(False)
+            return ("range", start, end, step)
+        if word == "ADDRESS" and self.is_word("OF", 1):
+            self.next()
+            self.next()
+            kind2, name = self.next()
+            if kind2 != "name":
+                raise ExprError("ADDRESS OF needs a variable name")
+            return ("addr", name)
+        if word == "DEREF":
+            self.next()
+            return ("deref", self.postfix())
+        self.next()
+        return ("name", v)
+
+
+def parse_expression(text: str) -> tuple:
+    """Parse Babel expression text into a tree. Raises ExprError."""
+    return _Parser(tokenize(text)).parse()
+
+
+# ---------------------------------------------------------------------------
+# Evaluation
+# ---------------------------------------------------------------------------
+
+def show(value: Any) -> str:
+    """How Babel prints a value: true/false, whole numbers without .0, [a, b] lists."""
+    if isinstance(value, str):
+        return value
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if isinstance(value, float) and value.is_integer() and abs(value) < 1e15:
+        return str(int(value))
+    if isinstance(value, (list, tuple)):
+        return "[" + ", ".join(show(v) for v in value) + "]"
+    return str(value)
+
+
+def _add(left: Any, right: Any) -> Any:
+    if isinstance(left, str) or isinstance(right, str):
+        return show(left) + show(right)
+    return left + right
+
+
+_BIN: dict[str, Callable[[Any, Any], Any]] = {
+    "+": _add,
+    "-": lambda a, b: a - b,
+    "*": lambda a, b: a * b,
+    "/": lambda a, b: a / b,
+    "%": lambda a, b: a % b,
+    "**": lambda a, b: a ** b,
+}
+
+_CMP: dict[str, Callable[[Any, Any], bool]] = {
+    "==": lambda a, b: a == b,
+    "!=": lambda a, b: a != b,
+    "<": lambda a, b: a < b,
+    "<=": lambda a, b: a <= b,
+    ">": lambda a, b: a > b,
+    ">=": lambda a, b: a >= b,
+    "in": lambda a, b: a in b,
+    "not in": lambda a, b: a not in b,
+}
+
+
+class Context:
+    """What the evaluator needs from its host. The interpreter subclasses this."""
+
+    def resolve(self, name: str) -> Any:  # raise ExprNameError if unknown
+        raise ExprNameError(name)
+
+    def new(self, class_name: str, args: list[Any]) -> Any:
+        raise ExprError(f"unknown class `{class_name}`")
+
+    def pointer(self, name: str) -> Any:
+        raise ExprError("pointers are not available here")
+
+    def is_pointer(self, value: Any) -> bool:
+        return False
+
+
+def evaluate(node: tuple, ctx: Context) -> Any:
+    kind = node[0]
+    if kind in ("num", "str", "bool"):
+        return node[1]
+    if kind == "name":
+        return ctx.resolve(node[1])
+    if kind == "bin":
+        return _BIN[node[1]](evaluate(node[2], ctx), evaluate(node[3], ctx))
+    if kind == "un":
+        value = evaluate(node[2], ctx)
+        return -value if node[1] == "-" else +value
+    if kind == "and":
+        left = evaluate(node[1], ctx)
+        return evaluate(node[2], ctx) if left else left
+    if kind == "or":
+        left = evaluate(node[1], ctx)
+        return left if left else evaluate(node[2], ctx)
+    if kind == "not":
+        return not evaluate(node[1], ctx)
+    if kind == "cmp":
+        left = evaluate(node[1], ctx)
+        for op, rhs_node in node[2]:
+            right = evaluate(rhs_node, ctx)
+            if not _CMP[op](left, right):
+                return False
+            left = right
+        return True
+    if kind == "call":
+        fn = evaluate(node[1], ctx)
+        if not callable(fn):
+            raise ExprError(f"`{describe(node[1])}` is not something you can CALL")
+        return fn(*[evaluate(a, ctx) for a in node[2]])
+    if kind == "attr":
+        base = evaluate(node[1], ctx)
+        if node[2].startswith("_"):
+            raise ExprError(f"`{node[2]}` is private and cannot be used")
+        try:
+            return getattr(base, node[2])
+        except AttributeError:
+            raise ExprError(f"`{describe(node[1])}` has no `{node[2]}`") from None
+    if kind == "index":
+        return evaluate(node[1], ctx)[evaluate(node[2], ctx)]
+    if kind == "slice":
+        lo = evaluate(node[2], ctx) if node[2] is not None else None
+        hi = evaluate(node[3], ctx) if node[3] is not None else None
+        return evaluate(node[1], ctx)[lo:hi]
+    if kind == "list":
+        return [evaluate(e, ctx) for e in node[1]]
+    if kind == "dict":
+        return {evaluate(k, ctx): evaluate(v, ctx) for k, v in node[1]}
+    if kind == "new":
+        return ctx.new(node[1], [evaluate(a, ctx) for a in node[2]])
+    if kind == "len":
+        return len(evaluate(node[1], ctx))
+    if kind == "range":
+        start = evaluate(node[1], ctx)
+        end = evaluate(node[2], ctx)
+        step = evaluate(node[3], ctx) if node[3] is not None else 1
+        if step == 0:
+            raise ExprError("RANGE step cannot be 0")
+        return range(start, end + (1 if step > 0 else -1), step)  # both ends included
+    if kind == "addr":
+        return ctx.pointer(node[1])
+    if kind == "deref":
+        pointer = evaluate(node[1], ctx)
+        if not ctx.is_pointer(pointer):
+            raise ExprError("DEREF needs a pointer made with ADDRESS OF")
+        return pointer.get()
+    raise ExprError(f"cannot evaluate {kind}")
+
+
+def describe(node: tuple) -> str:
+    if node[0] == "name":
+        return node[1]
+    if node[0] == "attr":
+        return f"{describe(node[1])}.{node[2]}"
+    return "that"
+
+
+def walk(node: Any):
+    """Yield every expression node, parents first. Handy for checkers."""
+    if isinstance(node, tuple) and node and isinstance(node[0], str) and node[0] in _NODE_KINDS:
+        yield node
+        for child in node[1:]:
+            yield from walk(child)
+    elif isinstance(node, (tuple, list)):
+        for child in node:
+            yield from walk(child)
+
+
+_NODE_KINDS = {
+    "num", "str", "bool", "name", "list", "dict", "un", "bin", "and", "or", "not", "cmp", "call",
+    "attr", "index", "slice", "new", "len", "range", "addr", "deref",
+}

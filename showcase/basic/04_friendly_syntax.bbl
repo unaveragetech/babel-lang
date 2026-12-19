@@ -1,0 +1,16 @@
+COMMENT Friendly syntax tour
+total = 0
+
+function grade(score: int) -> string
+    if score >= 90
+        return "A"
+    else if score >= 80
+        return "B"
+    else
+        return "Keep going"
+
+for i in 1 to 5
+    total += i
+
+print "total = " + total
+print grade(85)

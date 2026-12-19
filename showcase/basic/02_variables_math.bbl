@@ -1,0 +1,12 @@
+COMMENT Basic 02: variables and arithmetic
+SET a TO 12
+SET b TO 8
+SET total TO a + b
+SET product TO a * b
+SET average TO total / 2
+
+PRINT "a=" + a
+PRINT "b=" + b
+PRINT "total=" + total
+PRINT "product=" + product
+PRINT "average=" + average

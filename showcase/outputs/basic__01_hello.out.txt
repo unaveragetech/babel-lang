@@ -1,0 +1,8 @@
+script: showcase\basic\01_hello.bbl
+returncode: 0
+
+--- STDOUT ---
+Hello from Babel Showcase!
+
+--- STDERR ---
+

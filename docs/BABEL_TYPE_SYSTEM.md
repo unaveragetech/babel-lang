@@ -1,0 +1,344 @@
+# Babel Type System Guide
+
+## Overview
+
+Babel now includes a comprehensive type system that maps to native types in all 7 target languages. This enables:
+
+1. **Type Safety** - Catch type mismatches at compile time
+2. **Better Code Generation** - Statically-typed languages (TypeScript, Java, Rust) generate correct type annotations
+3. **Explicit Type Declarations** - Optional but recommended for complex programs
+4. **Automatic Type Inference** - Types are inferred from values when not explicitly declared
+
+## Base Types
+
+Babel defines five base types that map to native types in each language:
+
+### `int` - Integer Numbers
+Maps to:
+- Python: `int`
+- JavaScript: `number` (Note: JS doesn't distinguish int/float)
+- TypeScript: `number`
+- Java: `int`
+- Rust: `i32`
+- C: `int`
+- C++: `int`
+
+Example:
+```babel
+SET count: int TO 5
+SET sum: int TO 0
+```
+
+### `string` - Text Strings
+Maps to:
+- Python: `str`
+- JavaScript: `string`
+- TypeScript: `string`
+- Java: `String`
+- Rust: `String`
+- C: `char*`
+- C++: `std::string`
+
+Example:
+```babel
+SET message: string TO "Hello, World"
+SET name: string TO "Babel"
+```
+
+### `bool` - Boolean Values
+Maps to:
+- Python: `bool`
+- JavaScript: `boolean`
+- TypeScript: `boolean`
+- Java: `boolean`
+- Rust: `bool`
+- C: `bool`
+- C++: `bool`
+
+Example:
+```babel
+SET flag: bool TO true
+SET is_ready: bool TO false
+```
+
+### `float` - Floating Point Numbers
+Maps to:
+- Python: `float`
+- JavaScript: `number`
+- TypeScript: `number`
+- Java: `double`
+- Rust: `f64`
+- C: `double`
+- C++: `double`
+
+Example:
+```babel
+SET pi: float TO 3.14159
+SET ratio: float TO 0.5
+```
+
+### `array[T]` - Arrays of Type T
+Maps to:
+- Python: `list[T]`
+- JavaScript: `T[]`
+- TypeScript: `T[]`
+- Java: `T[]`
+- Rust: `Vec<T>`
+- C: `IntList` (special struct)
+- C++: `std::vector<T>`
+
+Example:
+```babel
+SET numbers: array[int] TO [1, 2, 3, 4, 5]
+SET names: array[string] TO ["Alice", "Bob", "Charlie"]
+SET flags: array[bool] TO [true, false, true]
+```
+
+## Function Type Declarations
+
+Functions can have typed parameters and return types:
+
+### Syntax
+```babel
+DEFINE function_name(param1: type1, param2: type2) -> return_type
+    COMMENT function body
+END FUNCTION
+```
+
+### Examples
+
+**Function returning int:**
+```babel
+DEFINE add(a: int, b: int) -> int
+    RETURN a + b
+END FUNCTION
+```
+
+**Function returning string:**
+```babel
+DEFINE greet(name: string) -> string
+    RETURN "Hello, " + name
+END FUNCTION
+```
+
+**Function with array parameter:**
+```babel
+DEFINE sum_array(numbers: array[int]) -> int
+    SET total: int TO 0
+    FOR num IN numbers
+        SET total TO total + num
+    END FOR
+    RETURN total
+END FUNCTION
+```
+
+**Function with multiple typed parameters:**
+```babel
+DEFINE create_label(text: string, count: int) -> string
+    SET result: string TO text + ": " + count
+    RETURN result
+END FUNCTION
+```
+
+## Variable Type Annotations
+
+You can optionally specify types when declaring variables:
+
+### Syntax
+```babel
+SET variable_name: type TO initial_value
+```
+
+### Examples
+
+```babel
+COMMENT Explicit type declarations
+SET age: int TO 25
+SET name: string TO "Alice"
+SET PI: float TO 3.14159
+SET active: bool TO true
+SET scores: array[int] TO [95, 87, 92, 88]
+
+COMMENT Without type - inferred from value
+SET x TO 10              COMMENT inferred as int
+SET message TO "Hello"   COMMENT inferred as string
+SET list TO [1, 2, 3]    COMMENT inferred as array[int]
+SET flag TO true         COMMENT inferred as bool
+```
+
+## Type Inference Rules
+
+When you don't specify a type, Babel infers it from the assigned value:
+
+| Expression | Inferred Type | Example |
+|-----------|---------------|---------|
+| `5`, `-10`, `0` | `int` | `SET count TO 5` |
+| `3.14`, `0.5`, `-2.5` | `float` | `SET ratio TO 0.5` |
+| `"text"`, `'text'` | `string` | `SET name TO "Alice"` |
+| `true`, `false` | `bool` | `SET flag TO true` |
+| `[1, 2, 3]` | `array[int]` | `SET nums TO [1, 2, 3]` |
+| `[1.5, 2.5]` | `array[float]` | `SET vals TO [1.5, 2.5]` |
+| `variable` (unknown) | `int` (default) | `SET result TO x` |
+
+## Best Practices
+
+### 1. Use Explicit Types for Functions
+Always specify parameter and return types for functions:
+
+```babel
+COMMENT Good - explicit types
+DEFINE calculate(a: int, b: int) -> int
+    RETURN a + b
+END FUNCTION
+
+COMMENT Avoid - implicit types
+DEFINE calc(a, b)
+    RETURN a + b
+END FUNCTION
+```
+
+### 2. Use Explicit Types for Complex Variables
+Declare types for complex operations, especially when returning values:
+
+```babel
+COMMENT Good - explicit type for function result
+SET result: int TO CALL calculate WITH 10 AND 20
+
+COMMENT Good - explicit type for string concatenation
+SET message: string TO "Count: " + 42
+
+COMMENT Avoid - relying on inference for complex expressions
+SET x TO y + z
+```
+
+### 3. Be Consistent with Array Types
+When creating arrays that will be passed to functions, use explicit types:
+
+```babel
+COMMENT Good - explicit array type
+DEFINE process_numbers(nums: array[int]) -> int
+    COMMENT implementation
+END FUNCTION
+
+SET my_numbers: array[int] TO [1, 2, 3]
+SET sum TO CALL process_numbers WITH my_numbers
+```
+
+### 4. Use Types for Cross-Language Compilation
+When compiling to statically-typed languages (TypeScript, Java, Rust), explicit types prevent compilation errors:
+
+```babel
+COMMENT This compiles correctly to all languages:
+DEFINE format_output(prefix: string, count: int) -> string
+    RETURN prefix + ": " + count
+END FUNCTION
+
+SET title: string TO "Total"
+SET amount: int TO 42
+SET output: string TO CALL format_output WITH title AND amount
+PRINT output
+```
+
+## Type Compatibility Across Languages
+
+### Python
+- All types work smoothly
+- Python's dynamic typing means type annotations are optional
+
+### JavaScript
+- JavaScript lacks type distinction, so `int` and `float` both map to `number`
+- String types work reliably
+- Arrays work well
+
+### TypeScript
+- Full type support with correct type annotations
+- String return types now work correctly
+- Type inference matches function signatures
+
+### Java
+- Strong type checking
+- Type annotations ensure compilation
+- Arrays need element types
+- String functions work properly
+
+### Rust
+- Strict type system
+- Type matching is enforced
+- String operations use correct types
+- Vector types work with proper element types
+
+### C
+- Type mapping to C native types
+- Arrays use special `IntList` struct
+- String handling via `char*`
+
+### C++
+- Type mapping to C++ standard library
+- Vectors used for arrays
+- std::string used for strings
+
+## Type System Architecture
+
+### Type Classes
+The type system consists of base type classes:
+- `IntType` - Integer type
+- `StringType` - String type
+- `BoolType` - Boolean type
+- `FloatType` - Float type
+- `ArrayType` - Array of another type
+- `VoidType` - No return value
+
+### TypeSystem Class
+Manages type conversions:
+- `parse_type_string(type_str)` - Convert string to type object
+- `infer_type(expr)` - Infer type from expression
+
+### TypeContext Class
+Tracks types during compilation:
+- `set_variable(name, type)` - Record variable type
+- `get_variable(name)` - Retrieve variable type
+- `set_function(name, params, return_type)` - Record function signature
+
+## Type System Benefits
+
+1. **Better Error Messages** - Detect type mismatches early
+2. **Correct Code Generation** - Statically-typed languages get proper annotations
+3. **Performance** - Typed code can be optimized better
+4. **Maintainability** - Explicit types serve as documentation
+5. **Cross-Language Reliability** - Type safety across all 7 target languages
+
+## Current Limitations
+
+- Unknown identifiers default to `int` when no type is declared.
+- Mixed arrays infer element type conservatively: string takes precedence, then float, otherwise int.
+- C generator uses a custom `IntList` struct and is currently optimized for integer arrays; string arrays are not fully supported.
+- C++ generator uses `std::vector` and `std::string` but may require additional runtime glue for advanced string array patterns.
+- Python `IMPORT` is supported only in the Python target.
+- Expression-based string concatenation is supported, but explicit `string` annotations improve reliability in typed targets.
+
+## Example: Complete Type-Safe Program
+
+```babel
+COMMENT Type-safe Babel program with full type annotations
+
+DEFINE calculate_average(numbers: array[int]) -> float
+    SET sum: int TO 0
+    SET count: int TO LENGTH OF numbers
+    FOR num IN numbers
+        SET sum TO sum + num
+    END FOR
+    RETURN sum / count
+END FUNCTION
+
+DEFINE format_result(label: string, value: float) -> string
+    RETURN label + ": " + value
+END FUNCTION
+
+COMMENT Main program with explicit types
+SET scores: array[int] TO [85, 90, 88, 92, 87]
+SET average: float TO CALL calculate_average WITH scores
+SET message: string TO CALL format_result WITH "Average Score" AND average
+PRINT message
+```
+
+This program compiles correctly to all 7 languages with proper type checking and correct type annotations!

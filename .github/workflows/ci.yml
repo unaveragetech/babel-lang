@@ -1,0 +1,51 @@
+name: Babel CI
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python-version: ["3.11", "3.12"]
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: Run unit tests
+        run: |
+          python -m unittest -v
+
+      - name: Run strict analyzer smoke test
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          import subprocess, sys, tempfile
+
+          code = 'PRINT missing_name\n'
+          with tempfile.NamedTemporaryFile(mode='w', suffix='.bbl', delete=False) as f:
+              f.write(code)
+              sample = f.name
+
+          proc = subprocess.run(
+              [sys.executable, 'babel_interpreter.py', sample, 'check', '--strict'],
+              capture_output=True,
+              text=True,
+          )
+          Path(sample).unlink(missing_ok=True)
+
+          if proc.returncode == 0:
+              raise SystemExit('strict check smoke test failed: expected non-zero exit')
+          if 'undefined variable' not in (proc.stderr or '').lower():
+              raise SystemExit(f'unexpected strict check output: {proc.stderr}')
+          print('strict check smoke test passed')
+          PY

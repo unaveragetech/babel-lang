@@ -1,0 +1,5 @@
+xs = []
+for i in 1 to 3
+    append i * i to xs
+print xs
+print LENGTH OF xs

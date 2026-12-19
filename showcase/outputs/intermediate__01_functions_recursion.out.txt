@@ -1,0 +1,8 @@
+script: showcase\intermediate\01_functions_recursion.bbl
+returncode: 0
+
+--- STDOUT ---
+fibonacci(7) = 13
+
+--- STDERR ---
+

@@ -1,0 +1,10 @@
+n: int = 3
+f: float = 2.5
+s: string = "x"
+b: bool = TRUE
+arr: array[int] = [1, 2]
+print n
+print f
+print s
+print b
+print arr

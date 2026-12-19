@@ -1,0 +1,15 @@
+COMMENT Advanced 06: pointer-like state mutation at runtime
+SET counter TO 0
+SET ptr TO ADDRESS OF counter
+
+SET rounds TO 5
+SET i TO 0
+WHILE i < rounds
+    SET current TO DEREF ptr
+    ADD 3 TO current
+    SET DEREF ptr TO current
+    PRINT "round " + i + " => counter=" + DEREF ptr
+    ADD 1 TO i
+END WHILE
+
+PRINT "final counter=" + counter

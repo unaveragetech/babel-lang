@@ -1,0 +1,6 @@
+DEFINE get_value() -> int
+    RETURN 42
+END FUNCTION
+
+SET result TO CALL get_value WITH 
+PRINT result

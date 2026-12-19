@@ -1,0 +1,12 @@
+{
+  "status": "ok",
+  "lang": "js",
+  "timestamp": "2026-05-19T16:14:13",
+  "source": "artifacts/ide_runs/babel_ide_20260519_161413_580_js_4b7cc83b.bbl",
+  "compiled": "artifacts/ide_runs/babel_ide_20260519_161413_580_js_4b7cc83b.js",
+  "runtime": "artifacts/ide_runs/babel_ide_20260519_161413_580_js_4b7cc83b.runtime.log",
+  "diagnostics": "artifacts/ide_runs/babel_ide_20260519_161413_580_js_4b7cc83b.diagnostics.log",
+  "sourceLineCount": 11,
+  "compiledLineCount": 14,
+  "diagnosticCount": 0
+}

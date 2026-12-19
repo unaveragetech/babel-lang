@@ -1,0 +1,16 @@
+CLASS Box
+    DEFINE init(self, n: int) -> void
+        SET self.n TO n
+    END FUNCTION
+    DEFINE bump(self) -> void
+        SET self.n TO self.n + 1
+    END FUNCTION
+    DEFINE get(self) -> int
+        RETURN self.n
+    END FUNCTION
+END CLASS
+a = NEW Box WITH 1
+b = a
+CALL b.bump
+CALL b.bump
+print CALL a.get

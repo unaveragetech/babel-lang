@@ -1,0 +1,9 @@
+# Babel docs
+
+Start with **BABEL_LANGUAGE.md** (the Friendly Syntax section is the quickest way in).
+
+- BABEL_USER_GUIDE.md: tutorial walkthrough
+- BABEL_TYPE_SYSTEM.md: optional types
+- LANGUAGE_SUPPORT_MATRIX.md: what each target supports
+- IDE_FEATURES_AND_WORKFLOW.md: the IDE
+- archive/: whitepapers, roadmaps and old reports

@@ -1,0 +1,12 @@
+CLASS Counter
+    DEFINE init(self, seed: int) -> void
+        SET self.value TO seed
+    END FUNCTION
+    DEFINE inc(self, delta: int) -> int
+        SET self.value TO self.value + delta
+        RETURN self.value
+    END FUNCTION
+END CLASS
+c = NEW Counter WITH 10
+print CALL c.inc WITH 5
+print CALL c.inc WITH 1

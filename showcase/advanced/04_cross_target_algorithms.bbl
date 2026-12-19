@@ -1,0 +1,31 @@
+COMMENT Advanced 04: cross-target friendly algorithm showcase
+DEFINE is_prime(n: int) -> bool
+    IF n <= 1
+        RETURN FALSE
+    END IF
+    IF n = 2
+        RETURN TRUE
+    END IF
+    IF n % 2 = 0
+        RETURN FALSE
+    END IF
+
+    SET d TO 3
+    WHILE d * d <= n
+        IF n % d = 0
+            RETURN FALSE
+        END IF
+        ADD 2 TO d
+    END WHILE
+
+    RETURN TRUE
+END FUNCTION
+
+SET total TO 0
+FOR x IN RANGE 2 TO 30
+    IF CALL is_prime WITH x
+        ADD x TO total
+    END IF
+END FOR
+
+PRINT "sum of primes in [2,30]=" + total

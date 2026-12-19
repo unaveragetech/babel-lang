@@ -1,0 +1,10 @@
+function squares(n: int) -> array[int]
+    out = []
+    for i in 1 to n
+        append i * i to out
+    return out
+a = squares(4)
+b = a
+append 0 to b
+print a
+print LENGTH OF squares(3)

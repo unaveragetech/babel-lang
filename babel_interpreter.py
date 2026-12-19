@@ -1,15 +1,279 @@
 from __future__ import annotations
 
+import ast
 from dataclasses import dataclass, field
 from enum import Enum
+import importlib
+import os
 from pathlib import Path
 import re
 import shutil
-import subprocess
+import subprocess  # nosec B404 - required for controlled cross-language compilation/execution
 import sys
+import types
 from typing import Any, Optional
 
+from babel_expr import (
+    Context as ExprContext,
+    ExprError,
+    ExprNameError,
+    evaluate as evaluate_expression,
+    parse_expression,
+    show as show_value,
+)
 from lang_rules.rules_factory import RulesFactory, TargetLang
+
+
+# ============================================================================
+# BABEL TYPE SYSTEM
+# ============================================================================
+
+class BabelType:
+    """Base class for Babel types that map to all target languages"""
+    
+    def __init__(self, name: str):
+        self.name = name
+    
+    def to_python(self) -> str:
+        """Convert to Python type annotation"""
+        raise NotImplementedError
+    
+    def to_javascript(self) -> str:
+        """Convert to JavaScript type (JSDoc or TypeScript)"""
+        raise NotImplementedError
+    
+    def to_typescript(self) -> str:
+        """Convert to TypeScript type"""
+        raise NotImplementedError
+    
+    def to_java(self) -> str:
+        """Convert to Java type"""
+        raise NotImplementedError
+    
+    def to_rust(self) -> str:
+        """Convert to Rust type"""
+        raise NotImplementedError
+    
+    def to_c(self) -> str:
+        """Convert to C type"""
+        raise NotImplementedError
+    
+    def to_cpp(self) -> str:
+        """Convert to C++ type"""
+        raise NotImplementedError
+    
+    def __repr__(self) -> str:
+        return f"{self.__class__.__name__}({self.name})"
+
+
+class IntType(BabelType):
+    def __init__(self):
+        super().__init__("int")
+    
+    def to_python(self) -> str: return "int"
+    def to_javascript(self) -> str: return "number"
+    def to_typescript(self) -> str: return "number"
+    def to_java(self) -> str: return "int"
+    def to_rust(self) -> str: return "i32"
+    def to_c(self) -> str: return "int"
+    def to_cpp(self) -> str: return "int"
+
+
+class StringType(BabelType):
+    def __init__(self):
+        super().__init__("string")
+    
+    def to_python(self) -> str: return "str"
+    def to_javascript(self) -> str: return "string"
+    def to_typescript(self) -> str: return "string"
+    def to_java(self) -> str: return "String"
+    def to_rust(self) -> str: return "String"
+    def to_c(self) -> str: return "char*"
+    def to_cpp(self) -> str: return "std::string"
+
+
+class BoolType(BabelType):
+    def __init__(self):
+        super().__init__("bool")
+    
+    def to_python(self) -> str: return "bool"
+    def to_javascript(self) -> str: return "boolean"
+    def to_typescript(self) -> str: return "boolean"
+    def to_java(self) -> str: return "boolean"
+    def to_rust(self) -> str: return "bool"
+    def to_c(self) -> str: return "bool"
+    def to_cpp(self) -> str: return "bool"
+
+
+class FloatType(BabelType):
+    def __init__(self):
+        super().__init__("float")
+    
+    def to_python(self) -> str: return "float"
+    def to_javascript(self) -> str: return "number"
+    def to_typescript(self) -> str: return "number"
+    def to_java(self) -> str: return "double"
+    def to_rust(self) -> str: return "f64"
+    def to_c(self) -> str: return "double"
+    def to_cpp(self) -> str: return "double"
+
+
+class ArrayType(BabelType):
+    def __init__(self, element_type: BabelType):
+        self.element_type = element_type
+        super().__init__(f"array[{element_type.name}]")
+    
+    def to_python(self) -> str: return f"list[{self.element_type.to_python()}]"
+    def to_javascript(self) -> str: return f"{self.element_type.to_javascript()}[]"
+    def to_typescript(self) -> str: return f"{self.element_type.to_typescript()}[]"
+    def to_java(self) -> str: return f"{self.element_type.to_java()}[]"
+    def to_rust(self) -> str: return f"Vec<{self.element_type.to_rust()}>"
+    def to_c(self) -> str: return f"IntList"  # Use struct for arrays
+    def to_cpp(self) -> str: return f"std::vector<{self.element_type.to_cpp()}>"
+
+
+class VoidType(BabelType):
+    def __init__(self):
+        super().__init__("void")
+    
+    def to_python(self) -> str: return "None"
+    def to_javascript(self) -> str: return "void"
+    def to_typescript(self) -> str: return "void"
+    def to_java(self) -> str: return "void"
+    def to_rust(self) -> str: return "()"
+    def to_c(self) -> str: return "void"
+    def to_cpp(self) -> str: return "void"
+
+
+class TypeSystem:
+    """Manages Babel types and conversions"""
+    
+    BASE_TYPES = {
+        "int": IntType(),
+        "string": StringType(),
+        "bool": BoolType(),
+        "float": FloatType(),
+        "void": VoidType(),
+    }
+    
+    @staticmethod
+    def parse_type_string(type_str: Optional[str]) -> BabelType:
+        """Parse a type string into a BabelType object"""
+        if not type_str:
+            return IntType()  # Default to int
+        
+        type_str = type_str.strip()
+        
+        if type_str in TypeSystem.BASE_TYPES:
+            return TypeSystem.BASE_TYPES[type_str]
+        
+        # Handle array types: "array[int]" or "int[]"
+        if type_str.startswith("array[") and type_str.endswith("]"):
+            elem_type_str = type_str[6:-1]
+            elem_type = TypeSystem.parse_type_string(elem_type_str)
+            return ArrayType(elem_type)
+        
+        if type_str.endswith("[]"):
+            elem_type_str = type_str[:-2]
+            elem_type = TypeSystem.parse_type_string(elem_type_str)
+            return ArrayType(elem_type)
+        
+        # Default to int if type not recognized
+        return IntType()
+    
+    @staticmethod
+    def infer_type(expr: str, context: Optional[TypeContext] = None) -> BabelType:
+        """Infer the type of an expression."""
+        expr = expr.strip()
+        
+        # Variable reference
+        if context and re.match(r'^[A-Za-z_]\w*$', expr):
+            var_type = context.get_variable(expr)
+            if var_type:
+                return var_type
+
+        # Function CALL type from context
+        if context:
+            call_match = re.match(r'CALL\s+([A-Za-z_]\w*)(?:\s+WITH\s+(.+))?$', expr, re.IGNORECASE)
+            if call_match:
+                fn_type = context.get_function(call_match.group(1))
+                if fn_type:
+                    return fn_type[1]
+
+        # String literal
+        if expr.startswith('"') and expr.endswith('"'):
+            return StringType()
+        if expr.startswith("'") and expr.endswith("'"):
+            return StringType()
+
+        # Boolean literal
+        if expr.lower() in ("true", "false"):
+            return BoolType()
+
+        # Array literal
+        list_items = parse_list_literal(expr)
+        if list_items is not None:
+            item_types = [TypeSystem.infer_type(item, context) for item in list_items]
+            if any(isinstance(t, StringType) for t in item_types):
+                return ArrayType(StringType())
+            if any(isinstance(t, FloatType) for t in item_types):
+                return ArrayType(FloatType())
+            return ArrayType(IntType())
+
+        # Range expressions are integer arrays
+        if parse_range_expr(expr):
+            return ArrayType(IntType())
+
+        # Compound expression with + operator
+        parts = split_top_level(expr, "+")
+        if len(parts) > 1:
+            part_types = [TypeSystem.infer_type(part, context) for part in parts]
+            if any(isinstance(t, StringType) for t in part_types):
+                return StringType()
+            if any(isinstance(t, FloatType) for t in part_types):
+                return FloatType()
+            if all(isinstance(t, (IntType, FloatType)) for t in part_types):
+                return FloatType() if any(isinstance(t, FloatType) for t in part_types) else IntType()
+
+        # Division is always true (decimal) division in Babel
+        if "/" in rewrite_outside_strings(expr, lambda chunk: chunk) and len(split_top_level(expr, "/")) > 1:
+            return FloatType()
+
+        # Numeric literal
+        if re.match(r'^-?\d+(\.\d+)?$', expr):
+            if "." in expr:
+                return FloatType()
+            return IntType()
+
+        # Default to int for unknown identifiers
+        return IntType()
+
+
+class TypeContext:
+    """Tracks variable and function types during compilation"""
+    
+    def __init__(self):
+        self.variables: dict[str, BabelType] = {}
+        self.functions: dict[str, tuple[list[BabelType], BabelType]] = {}
+    
+    def set_variable(self, name: str, var_type: BabelType) -> None:
+        """Record a variable's type"""
+        self.variables[name] = var_type
+    
+    def get_variable(self, name: str) -> Optional[BabelType]:
+        """Get a variable's type"""
+        return self.variables.get(name)
+    
+    def set_function(self, name: str, param_types: list[BabelType], return_type: BabelType) -> None:
+        """Record a function's type signature"""
+        self.functions[name] = (param_types, return_type)
+    
+    def get_function(self, name: str) -> Optional[tuple[list[BabelType], BabelType]]:
+        """Get a function's type signature"""
+        return self.functions.get(name)
+
+
+# ============================================================================
 
 
 class BabelError(Exception):
@@ -52,6 +316,12 @@ class FunctionDef(Statement):
 
 
 @dataclass
+class ClassDef(Statement):
+    name: str
+    methods: list[FunctionDef]
+
+
+@dataclass
 class IfBranch:
     condition: Optional[str]
     body: list[Statement]
@@ -79,6 +349,7 @@ class ForStmt(Statement):
 class AssignStmt(Statement):
     name: str
     expr: str
+    var_type: Optional[str] = None  # Optional type annotation: "int", "string", "array[int]", etc.
 
 
 @dataclass
@@ -136,26 +407,63 @@ class DocStmt(Statement):
     text: str
 
 
+@dataclass
+class ImportStmt(Statement):
+    module: str
+    alias: Optional[str]
+    is_babel_module: bool = False
+
+
+@dataclass
+class SetDerefStmt(Statement):
+    pointer_expr: str
+    expr: str
+
+
+@dataclass
+class SetAttrStmt(Statement):
+    target: str
+    expr: str
+
+
 def strip_inline_comment(line: str) -> str:
     in_string: Optional[str] = None
     escaped = False
-    for i in range(len(line) - 1):
+    i = 0
+    while i < len(line):
         ch = line[i]
         if escaped:
             escaped = False
+            i += 1
             continue
         if ch == "\\":
             escaped = True
+            i += 1
             continue
         if in_string:
             if ch == in_string:
                 in_string = None
+            i += 1
             continue
         if ch in ("'", '"'):
             in_string = ch
+            i += 1
             continue
-        if ch == "/" and line[i + 1] == "/":
+        # Check for // comment
+        if i < len(line) - 1 and ch == "/" and line[i + 1] == "/":
             return line[:i].rstrip()
+        # Check for COMMENT keyword (with whitespace before it AND non-whitespace before that)
+        # This ensures we only strip INLINE comments, not standalone COMMENT statements
+        if i > 0 and line[i:i + 8].upper() == "COMMENT " and line[i - 1].isspace():
+            # Check if there's actual code before the COMMENT keyword.
+            # If the line itself begins with COMMENT, ignore later COMMENT words inside the text.
+            before_space = line[:i].rstrip()
+            if before_space:
+                if before_space.strip().upper().startswith("COMMENT"):
+                    i += 1
+                    continue
+                return line[:i].rstrip()
+        i += 1
     return line.rstrip()
 
 
@@ -191,12 +499,14 @@ def split_top_level(text: str, delimiter: str = "+") -> list[str]:
 
 
 def split_call_args(text: str) -> list[str]:
+    """Split function arguments on AND keyword, respecting nested CALL expressions"""
     args: list[str] = []
     start = 0
     depth = 0
     in_string: Optional[str] = None
     escaped = False
     i = 0
+    
     while i < len(text):
         ch = text[i]
         if escaped:
@@ -218,14 +528,21 @@ def split_call_args(text: str) -> list[str]:
             depth += 1
         elif ch in ")]}":
             depth = max(0, depth - 1)
-        elif depth == 0 and text[i : i + 5].upper() == " AND ":
-            args.append(text[start:i].strip())
-            start = i + 5
-            i += 4
+        elif depth == 0 and text[i:i+5].upper() == " AND ":
+            # Check if the next token after AND is CALL
+            remainder = text[i+5:].lstrip()
+            if not remainder.upper().startswith("CALL "):
+                # Normal AND separator - split here
+                args.append(text[start:i].strip())
+                start = i + 5
+                i += 4
+            # If it starts with CALL, don't split - include it in current argument
         i += 1
+    
     tail = text[start:].strip()
     if tail:
         args.append(tail)
+    
     return args
 
 
@@ -264,26 +581,85 @@ def _find_call_arg_end(expr: str, start: int) -> int:
                 paren_balance -= 1
                 if paren_balance < 0:
                     break
-        elif depth == 0 and ch == "+":
-            remainder = expr[i + 1 :].lstrip()
-            if remainder.upper().startswith("CALL "):
-                break
+        elif depth == 0:
+            # Check for operators that would end the arguments
+            if ch == "+":
+                remainder = expr[i + 1 :].lstrip()
+                if remainder.upper().startswith("CALL "):
+                    break
+            # Also check for " AND CALL" pattern for nested calls
+            elif ch == "A" and expr[i:i+5].upper() == " AND " and depth == 0:
+                remainder = expr[i + 5 :].lstrip()
+                if remainder.upper().startswith("CALL "):
+                    # Only break if this AND is at the top level (not part of a different AND)
+                    # Actually, we need to include AND in the arguments since it's part of the call syntax
+                    # Don't break here - continue including the AND
+                    pass
         i += 1
     return i
 
 
 def replace_call_syntax(expr: str, convert_arg) -> str:
-    pattern = re.compile(r"\bCALL\s+([A-Za-z_]\w*)\s+WITH\s+", re.IGNORECASE)
+    # Match both "CALL func WITH args" and "CALL func" (no arguments)
+    # First try WITH pattern, then fall back to no-WITH pattern
     while True:
-        match = pattern.search(expr)
-        if not match:
-            return expr
-        start = match.end()
-        end = _find_call_arg_end(expr, start)
-        args_text = expr[start:end].strip()
-        args = ", ".join(convert_arg(arg) for arg in split_call_args(args_text))
-        replacement = f"{match.group(1)}({args})"
-        expr = expr[: match.start()] + replacement + expr[end:]
+        # Try to match "CALL func WITH args"
+        with_pattern = re.compile(r"\bCALL\s+([A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*)\s+WITH\s*", re.IGNORECASE)
+        match = with_pattern.search(expr)
+        
+        if match:
+            # Found CALL with WITH
+            func_name = match.group(1)
+            start = match.end()
+            end = _find_call_arg_end(expr, start)
+            args_text = expr[start:end].strip()
+            
+            # Recursively replace any nested CALL expressions in the arguments
+            args_text = replace_call_syntax(args_text, convert_arg)
+            
+            # Split and convert arguments
+            args = ", ".join(convert_arg(arg) for arg in split_call_args(args_text) if arg.strip())
+            replacement = f"{func_name}({args})"
+            expr = expr[: match.start()] + replacement + expr[end:]
+        else:
+            # No WITH pattern found, try CALL without WITH
+            no_with_pattern = re.compile(r"\bCALL\s+([A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*)(?=\s|$|\)|AND|THEN|ELSE|END)", re.IGNORECASE)
+            match = no_with_pattern.search(expr)
+            
+            if match:
+                # Found CALL without WITH - this is a no-argument function call
+                func_name = match.group(1)
+                replacement = f"{func_name}()"
+                expr = expr[: match.start()] + replacement + expr[match.end():]
+            else:
+                # No more CALL patterns found
+                return expr
+
+
+def replace_new_syntax(expr: str, convert_arg) -> str:
+    while True:
+        with_pattern = re.compile(r"\bNEW\s+([A-Za-z_]\w*)\s+WITH\s*", re.IGNORECASE)
+        match = with_pattern.search(expr)
+        if match:
+            class_name = match.group(1)
+            start = match.end()
+            end = _find_call_arg_end(expr, start)
+            args_text = expr[start:end].strip()
+            args_text = replace_new_syntax(args_text, convert_arg)
+            args_text = replace_call_syntax(args_text, convert_arg)
+            args = ", ".join(convert_arg(arg) for arg in split_call_args(args_text) if arg.strip())
+            replacement = f"{class_name}({args})"
+            expr = expr[: match.start()] + replacement + expr[end:]
+            continue
+
+        no_with_pattern = re.compile(r"\bNEW\s+([A-Za-z_]\w*)(?=\s|$|\)|AND|THEN|ELSE|END)", re.IGNORECASE)
+        match = no_with_pattern.search(expr)
+        if match:
+            class_name = match.group(1)
+            replacement = f"{class_name}()"
+            expr = expr[: match.start()] + replacement + expr[match.end():]
+            continue
+        return expr
 
 
 def rewrite_outside_strings(expr: str, rewrite) -> str:
@@ -333,6 +709,7 @@ def normalize_condition(expr: str, target: str) -> str:
             chunk = re.sub(r"\bAND\b", "and", chunk, flags=re.IGNORECASE)
             chunk = re.sub(r"\bOR\b", "or", chunk, flags=re.IGNORECASE)
             chunk = re.sub(r"\bNOT\b", "not", chunk, flags=re.IGNORECASE)
+            chunk = re.sub(r"\bIN\b", "in", chunk)
         else:
             chunk = re.sub(r"\bAND\b", "&&", chunk, flags=re.IGNORECASE)
             chunk = re.sub(r"\bOR\b", "||", chunk, flags=re.IGNORECASE)
@@ -357,10 +734,73 @@ def parse_range_expr(expr: str) -> tuple[str, str, str] | None:
 
 
 def parse_length_expr(expr: str) -> str | None:
+    parts = parse_length_expr_with_rest(expr)
+    if not parts:
+        return None
+    operand, _ = parts
+    return operand
+
+
+def parse_length_expr_with_rest(expr: str) -> tuple[str, str] | None:
     match = re.match(r"LENGTH\s+OF\s+(.+)$", expr.strip(), re.IGNORECASE)
     if not match:
         return None
+    tail = match.group(1).strip()
+    if not tail:
+        return None
+
+    depth = 0
+    in_string: Optional[str] = None
+    escaped = False
+    for idx, ch in enumerate(tail):
+        if escaped:
+            escaped = False
+            continue
+        if ch == "\\":
+            escaped = True
+            continue
+        if in_string:
+            if ch == in_string:
+                in_string = None
+            continue
+        if ch in ("'", '"'):
+            in_string = ch
+            continue
+        if ch in "([{" :
+            depth += 1
+            continue
+        if ch in ")]}":
+            depth = max(0, depth - 1)
+            continue
+        if depth == 0 and ch in "+-*/%<>=!":
+            candidate = tail[:idx].strip()
+            rest = tail[idx:].strip()
+            return (candidate, rest) if candidate else None
+
+    return tail, ""
+
+
+def parse_address_of_expr(expr: str) -> str | None:
+    match = re.match(r"ADDRESS\s+OF\s+([A-Za-z_]\w*)$", expr.strip(), re.IGNORECASE)
+    if not match:
+        return None
+    return match.group(1)
+
+
+def parse_deref_expr(expr: str) -> str | None:
+    match = re.match(r"DEREF\s+(.+)$", expr.strip(), re.IGNORECASE)
+    if not match:
+        return None
     return match.group(1).strip()
+
+
+def parse_new_expr(expr: str) -> tuple[str, list[str]] | None:
+    match = re.match(r"NEW\s+([A-Za-z_]\w*)(?:\s+WITH\s+(.+))?$", expr.strip(), re.IGNORECASE)
+    if not match:
+        return None
+    class_name = match.group(1)
+    args = split_call_args(match.group(2) or "")
+    return class_name, args
 
 
 def split_top_level_commas(text: str) -> list[str]:
@@ -414,12 +854,152 @@ def extension_for(target_lang: TargetLang) -> str:
     }[target_lang]
 
 
+
+# ============================================================================
+# FRIENDLY SYNTAX LAYER
+# ----------------------------------------------------------------------------
+# Rewrites the easy, English-like forms into Babel's core statements, so the
+# interpreter and every compile target only ever see one canonical syntax.
+#
+#   - Indentation closes blocks:  END IF / END FOR / END FUNCTION are optional
+#     (a bare END also works). Old code with explicit END lines is unchanged.
+#   - x = 5, x += 1, x: int = 5          ->  SET / ADD
+#   - greet("Ada")                         ->  CALL greet WITH "Ada"
+#   - FOR EACH item IN list                ->  FOR item IN list
+#   - FOR i IN 1 TO 5                      ->  FOR i IN RANGE 1 TO 5
+#   - REPEAT 3 TIMES                       ->  FOR _repeatN IN RANGE 1 TO 3
+#   - FUNCTION name(...)                   ->  DEFINE name(...)
+# ============================================================================
+
+_STATEMENT_KEYWORDS = {
+    "SET", "IF", "ELSE", "ELIF", "END", "WHILE", "FOR", "BREAK", "CONTINUE",
+    "APPEND", "ADD", "PRINT", "RETURN", "CALL", "IMPORT", "COMMENT", "DOC",
+    "DEFINE", "FUNCTION", "CLASS", "REPEAT",
+}
+_BLOCK_END_TOKEN = {
+    "DEFINE": "END FUNCTION", "IF": "END IF", "WHILE": "END WHILE",
+    "FOR": "END FOR", "CLASS": "END CLASS",
+}
+_ASSIGN_RE = re.compile(
+    r"^([A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*(?:\[[^\]]*\])?)\s*(?::\s*([A-Za-z_][\w\[\]]*))?\s*(\+=|-=|\*=|/=|=)(?!=)\s*(.+)$"
+)
+_BARE_CALL_RE = re.compile(r"^([A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*)\s*\((.*)\)$")
+
+
+def _desugar_line(text: str, counter: list[int]) -> str:
+    """Rewrite one friendly-syntax statement into core syntax."""
+    first = text.split(None, 1)[0].upper() if text.split() else ""
+    first = re.split(r"[\s(]", first, maxsplit=1)[0]
+    if first == "FUNCTION":
+        return "DEFINE " + text.split(None, 1)[1] if len(text.split(None, 1)) > 1 else text
+    if first == "FOR":
+        m = re.match(r"FOR\s+EACH\s+(.+)$", text, re.IGNORECASE)
+        if m:
+            text = "FOR " + m.group(1)
+        m = re.match(r"FOR\s+([A-Za-z_]\w*)\s+IN\s+(?!RANGE\b)(.+?)\s+TO\s+(.+)$", text, re.IGNORECASE)
+        if m:
+            return f"FOR {m.group(1)} IN RANGE {m.group(2)} TO {m.group(3)}"
+        return text
+    if first == "REPEAT":
+        m = re.match(r"REPEAT\s+(.+?)(?:\s+TIMES)?$", text, re.IGNORECASE)
+        if m:
+            counter[0] += 1
+            return f"FOR _repeat{counter[0]} IN RANGE 1 TO {m.group(1)}"
+        return text
+    if first in ("PRINT", "RETURN") and text[len(first):len(first) + 1] == "(":
+        return text[:len(first)] + " " + text[len(first):]
+    if first in ("ADD", "APPEND") and _BARE_CALL_RE.match(text):
+        first = ""  # `add(4)` is a call to your own function named add
+    if first in _STATEMENT_KEYWORDS:
+        return text
+    m = _ASSIGN_RE.match(text)
+    if m:
+        target, typ, op, expr = m.groups()
+        if op == "=":
+            return f"SET {target}{': ' + typ if typ else ''} TO {expr}"
+        if op == "+=" and re.fullmatch(r"[A-Za-z_]\w*", target):
+            return f"ADD {expr} TO {target}"
+        return f"SET {target} TO {target} {op[0]} ({expr})"
+    m = _BARE_CALL_RE.match(text)
+    if m:
+        name, raw_args = m.groups()
+        args = split_top_level_commas(raw_args)
+        args = [f"({a})" if re.search(r"\bAND\b", a, re.IGNORECASE) else a for a in args]
+        return f"CALL {name}" + (" WITH " + " AND ".join(args) if args else "")
+    return text
+
+
+def desugar_source(code: str) -> list[tuple[int, str]]:
+    """Turn source text into (line_number, core_statement) pairs."""
+    out: list[tuple[int, str]] = []
+    # stack entries: [indent, opener_keyword, style]  style: None | "indent" | "explicit"
+    stack: list[list[Any]] = []
+    counter = [0]
+
+    def close_top(line_no: int) -> None:
+        entry = stack.pop()
+        out.append((line_no, _BLOCK_END_TOKEN[entry[1]]))
+
+    for number, raw in enumerate(code.splitlines(), start=1):
+        stripped = strip_inline_comment(raw).strip()
+        if not stripped:
+            continue
+        indent = len(raw.expandtabs(4)) - len(raw.expandtabs(4).lstrip())
+        upper = stripped.upper()
+        word = re.split(r"[\s(]", upper, maxsplit=1)[0]
+        is_else = upper == "ELSE" or upper.startswith(("ELSE IF ", "ELIF "))
+        is_end = word == "END"
+
+        if is_end:
+            while stack and stack[-1][2] == "indent" and stack[-1][0] > indent:
+                close_top(number)
+            if stack:
+                entry = stack.pop()
+                out.append((number, _BLOCK_END_TOKEN[entry[1]]))
+            else:
+                out.append((number, stripped))
+            continue
+
+        if stack and stack[-1][2] is None and not is_else:
+            stack[-1][2] = "indent" if indent > stack[-1][0] else "explicit"
+
+        if is_else:
+            while stack and stack[-1][2] == "indent" and stack[-1][0] > indent:
+                close_top(number)
+            out.append((number, stripped))
+            continue
+
+        while stack and stack[-1][2] == "indent" and indent <= stack[-1][0]:
+            close_top(number)
+
+        line = _desugar_line(stripped, counter)
+        out.append((number, line))
+        opener = re.split(r"[\s(]", line.upper(), maxsplit=1)[0]
+        if opener in _BLOCK_END_TOKEN:
+            stack.append([indent, opener, None])
+
+    last = out[-1][0] if out else 0
+    while stack and stack[-1][2] != "explicit":
+        close_top(last)
+    return out
+
+
+def _returns_a_value(body: list[Statement]) -> bool:
+    for stmt in body:
+        if isinstance(stmt, ReturnStmt) and stmt.expr:
+            return True
+        if isinstance(stmt, IfStmt):
+            if any(_returns_a_value(branch.body) for branch in stmt.branches):
+                return True
+        elif isinstance(stmt, (WhileStmt, ForStmt)):
+            if _returns_a_value(stmt.body):
+                return True
+    return False
+
+
 class BabelParser:
     def __init__(self, code: str):
-        self.lines = [
-            (number, strip_inline_comment(raw).strip())
-            for number, raw in enumerate(code.splitlines(), start=1)
-        ]
+        self.lines = desugar_source(code)
         self.index = 0
 
     def parse(self) -> Program:
@@ -456,9 +1036,31 @@ class BabelParser:
         line_no, line = self._take()
         upper = line.upper()
 
+        if upper.startswith("CLASS "):
+            match = re.match(r"CLASS\s+([A-Za-z_]\w*)$", line, re.IGNORECASE)
+            if not match:
+                raise BabelSyntaxError(f"Line {line_no}: invalid class definition")
+            class_name = match.group(1)
+            methods: list[FunctionDef] = []
+            while True:
+                current = self._peek()
+                if current is None:
+                    raise BabelSyntaxError(f"Line {line_no}: CLASS missing END CLASS")
+                _, class_line = current
+                class_upper = class_line.upper()
+                if class_upper.startswith("END CLASS"):
+                    self._take()
+                    return ClassDef(line_no, class_name, methods)
+                if not class_upper.startswith("DEFINE "):
+                    raise BabelSyntaxError(f"Line {line_no}: CLASS body only supports DEFINE methods")
+                method_stmt = self._parse_statement()
+                if not isinstance(method_stmt, FunctionDef):
+                    raise BabelSyntaxError(f"Line {line_no}: invalid CLASS method")
+                methods.append(method_stmt)
+
         if upper.startswith("DEFINE "):
             match = re.match(
-                r"DEFINE\s+([A-Za-z_]\w*)\s*\((.*?)\)\s*(?:->\s*([A-Za-z_]\w*))?$",
+                r"DEFINE\s+([A-Za-z_]\w*)\s*\((.*?)\)\s*(?:->\s*([A-Za-z_][\w\[\]]*))?$",
                 line,
                 re.IGNORECASE,
             )
@@ -476,6 +1078,8 @@ class BabelParser:
                     params.append((param_name, param_type))
             body = self._parse_statements({"END FUNCTION"})
             self._expect("END FUNCTION")
+            if return_type is None and not _returns_a_value(body):
+                return_type = "void"
             return FunctionDef(line_no, name, params, return_type, body)
 
         if upper.startswith("IF "):
@@ -524,7 +1128,14 @@ class BabelParser:
             return ContinueStmt(line_no)
 
         if upper.startswith("SET "):
-            index_match = re.match(r"SET\s+([A-Za-z_]\w*)\s*\[(.+?)\]\s+TO\s+(.+)$", line, re.IGNORECASE)
+            deref_match = re.match(r"SET\s+DEREF\s+(.+)\s+TO\s+(.+)$", line, re.IGNORECASE)
+            if deref_match:
+                return SetDerefStmt(
+                    line_no,
+                    deref_match.group(1).strip(),
+                    deref_match.group(2).strip(),
+                )
+            index_match = re.match(r"SET\s+([A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*)\s*\[(.+?)\]\s+TO\s+(.+)$", line, re.IGNORECASE)
             if index_match:
                 return SetIndexStmt(
                     line_no,
@@ -532,13 +1143,21 @@ class BabelParser:
                     index_match.group(2).strip(),
                     index_match.group(3).strip(),
                 )
-            match = re.match(r"SET\s+([A-Za-z_]\w*)\s+TO\s+(.+)$", line, re.IGNORECASE)
+            # Match: SET x TO expr or SET x: type TO expr or SET obj.field TO expr
+            match = re.match(r"SET\s+([A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*)(?:\s*:\s*([A-Za-z_\[\]]+))?\s+TO\s+(.+)$", line, re.IGNORECASE)
             if not match:
                 raise BabelSyntaxError(f"Line {line_no}: invalid SET statement")
-            return AssignStmt(line_no, match.group(1), match.group(2).strip())
+            var_name = match.group(1)
+            var_type = match.group(2).strip() if match.group(2) else None
+            var_expr = match.group(3).strip()
+            if "." in var_name:
+                if var_type:
+                    raise BabelSyntaxError(f"Line {line_no}: typed SET is not supported for attribute targets")
+                return SetAttrStmt(line_no, var_name, var_expr)
+            return AssignStmt(line_no, var_name, var_expr, var_type)
 
         if upper.startswith("APPEND "):
-            match = re.match(r"APPEND\s+(.+)\s+TO\s+([A-Za-z_]\w*)$", line, re.IGNORECASE)
+            match = re.match(r"APPEND\s+(.+)\s+TO\s+([A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*)$", line, re.IGNORECASE)
             if not match:
                 raise BabelSyntaxError(f"Line {line_no}: invalid APPEND statement")
             return AppendStmt(line_no, match.group(1).strip(), match.group(2))
@@ -552,15 +1171,32 @@ class BabelParser:
         if upper.startswith("PRINT "):
             return PrintStmt(line_no, line[6:].strip())
 
+        if upper == "RETURN":
+            return ReturnStmt(line_no, "")
+
         if upper.startswith("RETURN "):
             return ReturnStmt(line_no, line[7:].strip())
 
         if upper.startswith("CALL "):
-            match = re.match(r"CALL\s+([A-Za-z_]\w*)(?:\s+WITH\s+(.+))?$", line, re.IGNORECASE)
+            match = re.match(r"CALL\s+([A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*)(?:\s+WITH\s+(.+))?$", line, re.IGNORECASE)
             if not match:
                 raise BabelSyntaxError(f"Line {line_no}: invalid CALL statement")
             args = split_call_args(match.group(2) or "")
             return CallStmt(line_no, match.group(1), args)
+
+        if upper.startswith("IMPORT "):
+            babel_match = re.match(
+                r"IMPORT\s+BABEL\s+(.+?)(?:\s+AS\s+([A-Za-z_]\w*))?$",
+                line,
+                re.IGNORECASE,
+            )
+            if babel_match:
+                raw_spec = babel_match.group(1).strip()
+                return ImportStmt(line_no, raw_spec, babel_match.group(2), True)
+            match = re.match(r"IMPORT\s+([A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*)(?:\s+AS\s+([A-Za-z_]\w*))?$", line, re.IGNORECASE)
+            if not match:
+                raise BabelSyntaxError(f"Line {line_no}: invalid IMPORT statement")
+            return ImportStmt(line_no, match.group(1), match.group(2), False)
 
         if upper.startswith("COMMENT "):
             return CommentStmt(line_no, line[8:].strip())
@@ -577,41 +1213,152 @@ class BabelParser:
 
 
 class BabelRuntimeInterpreter:
-    def __init__(self, program: Program):
+    def __init__(self, program: Program, module_cache: Optional[dict[str, Any]] = None, import_stack: Optional[list[str]] = None):
         self.program = program
         self.functions = {
             stmt.name: stmt for stmt in program.body if isinstance(stmt, FunctionDef)
         }
+        self.classes = {
+            stmt.name: stmt for stmt in program.body if isinstance(stmt, ClassDef)
+        }
         self.output: list[str] = []
+        self.module_cache = module_cache if module_cache is not None else {}
+        self.import_stack = import_stack if import_stack is not None else []
+        self._ast_cache: dict[str, Any] = {}
+        self._globals: dict[str, Any] = {}
+        self._current_line = 0
 
     def run(self) -> list[str]:
         env: dict[str, Any] = {}
+        self._globals = env
         self._run_block(
-            [stmt for stmt in self.program.body if not isinstance(stmt, FunctionDef)],
+            [stmt for stmt in self.program.body if not isinstance(stmt, (FunctionDef, ClassDef))],
             env,
         )
         return self.output
 
+    def _mem_new(self, size: Any) -> list[int]:
+        count = int(size)
+        if count < 0:
+            raise BabelError("MEM_NEW size cannot be negative")
+        return [0 for _ in range(count)]
+
+    def _mem_get(self, buf: Any, idx: Any) -> Any:
+        return buf[int(idx)]
+
+    def _mem_set(self, buf: Any, idx: Any, value: Any) -> Any:
+        buf[int(idx)] = value
+        return value
+
+    def _mem_len(self, buf: Any) -> int:
+        return len(buf)
+
+    def _runtime_builtins(self) -> dict[str, Any]:
+        return {
+            "MEM_NEW": self._mem_new,
+            "MEM_GET": self._mem_get,
+            "MEM_SET": self._mem_set,
+            "MEM_LEN": self._mem_len,
+        }
+
+    def _set_attr_target(self, target: str, value: Any, env: dict[str, Any]) -> None:
+        parts = target.split(".")
+        if len(parts) < 2:
+            env[target] = value
+            return
+        base = self._eval(parts[0], env)
+        for part in parts[1:-1]:
+            base = getattr(base, part)
+        setattr(base, parts[-1], value)
+
+    def _invoke_function(self, fn: FunctionDef, args: tuple[Any, ...], bound_self: Optional[Any] = None) -> Any:
+        local_env: dict[str, Any] = {}
+        params = list(fn.params)
+        arg_values = list(args)
+        if bound_self is not None:
+            local_env["this"] = bound_self
+        if params and params[0][0] == "self":
+            if bound_self is None:
+                raise BabelError(f"Method `{fn.name}` requires bound self")
+            local_env["self"] = bound_self
+            params = params[1:]
+        if len(arg_values) != len(params):
+            raise BabelError(
+                f"Function `{fn.name}` expects {len(params)} argument(s), got {len(arg_values)}"
+            )
+        for (param_name, _), value in zip(params, arg_values):
+            local_env[param_name] = value
+        try:
+            self._run_block(fn.body, local_env)
+        except ReturnSignal as signal:
+            return signal.value
+        return None
+
+    def _instantiate_class(self, class_name: str, *args: Any) -> Any:
+        cls = self.classes.get(class_name)
+        if cls is None:
+            raise BabelError(f"Unknown class: {class_name}")
+        instance = types.SimpleNamespace()
+
+        def make_method(method_def: FunctionDef):
+            return lambda *margs, _method=method_def, _instance=instance: self._invoke_function(_method, margs, _instance)
+
+        for method in cls.methods:
+            setattr(instance, method.name, make_method(method))
+
+        init_method = next((m for m in cls.methods if m.name.lower() in {"init", "constructor"}), None)
+        if init_method is not None:
+            self._invoke_function(init_method, args, instance)
+        elif args:
+            raise BabelError(f"Class `{class_name}` constructor does not accept arguments")
+        return instance
+
     def _run_block(self, body: list[Statement], env: dict[str, Any]) -> None:
         for stmt in body:
+            self._current_line = stmt.line
             if isinstance(stmt, AssignStmt):
                 env[stmt.name] = self._eval(stmt.expr, env)
+            elif isinstance(stmt, SetAttrStmt):
+                self._set_attr_target(stmt.target, self._eval(stmt.expr, env), env)
+            elif isinstance(stmt, SetDerefStmt):
+                pointer = self._eval(stmt.pointer_expr, env)
+                if not isinstance(pointer, BabelPointer):
+                    raise BabelError(f"Line {stmt.line}: DEREF target is not a pointer")
+                pointer.set(self._eval(stmt.expr, env))
             elif isinstance(stmt, SetIndexStmt):
-                env[stmt.name][self._eval(stmt.index, env)] = self._eval(stmt.expr, env)
+                self._lookup(stmt.name, env)[self._eval(stmt.index, env)] = self._eval(stmt.expr, env)
             elif isinstance(stmt, AddStmt):
                 env[stmt.name] = env.get(stmt.name, 0) + self._eval(stmt.expr, env)
             elif isinstance(stmt, AppendStmt):
-                env.setdefault(stmt.name, []).append(self._eval(stmt.expr, env))
+                if "." in stmt.name:
+                    self._eval(stmt.name, env).append(self._eval(stmt.expr, env))
+                    continue
+                if stmt.name not in env and stmt.name not in self._globals:
+                    env[stmt.name] = []
+                self._lookup(stmt.name, env).append(self._eval(stmt.expr, env))
             elif isinstance(stmt, PrintStmt):
                 self.output.append(self._eval_print(stmt.expr, env))
             elif isinstance(stmt, ReturnStmt):
-                raise ReturnSignal(self._eval(stmt.expr, env))
+                raise ReturnSignal(self._eval(stmt.expr, env) if stmt.expr else None)
             elif isinstance(stmt, BreakStmt):
                 raise BreakSignal()
             elif isinstance(stmt, ContinueStmt):
                 raise ContinueSignal()
             elif isinstance(stmt, CallStmt):
-                self._call(stmt.name, *(self._eval(arg, env) for arg in stmt.args))
+                if stmt.name in self._runtime_builtins():
+                    self._runtime_builtins()[stmt.name](*(self._eval(arg, env) for arg in stmt.args))
+                else:
+                    self._call(stmt.name, *(self._eval(arg, env) for arg in stmt.args), env=env)
+            elif isinstance(stmt, ImportStmt):
+                if stmt.is_babel_module:
+                    module_obj = self._import_babel_module(stmt)
+                else:
+                    try:
+                        module_obj = importlib.import_module(stmt.module)
+                    except Exception as exc:
+                        raise BabelError(f"Line {stmt.line}: import failed for `{stmt.module}`: {exc}") from exc
+                binding = stmt.alias or stmt.module.split(".")[-1]
+                env[binding] = module_obj
             elif isinstance(stmt, IfStmt):
                 for branch in stmt.branches:
                     if branch.condition is None or self._eval_condition(branch.condition, env):
@@ -619,7 +1366,7 @@ class BabelRuntimeInterpreter:
                         break
             elif isinstance(stmt, WhileStmt):
                 guard = 0
-                while self._eval_condition(stmt.condition, env):
+                while (self._eval_condition(stmt.condition, env) if self._set_line(stmt.line) else False):
                     try:
                         self._run_block(stmt.body, env)
                     except ContinueSignal:
@@ -639,49 +1386,168 @@ class BabelRuntimeInterpreter:
                     except BreakSignal:
                         break
 
-    def _call(self, name: str, *args: Any) -> Any:
+    def _import_babel_module(self, stmt: ImportStmt) -> Any:
+        module_path = _resolve_babel_module_path(stmt.module)
+        cache_key = str(module_path)
+        if cache_key in self.module_cache:
+            return self.module_cache[cache_key]
+        if cache_key in self.import_stack:
+            cycle = " -> ".join(self.import_stack + [cache_key])
+            raise BabelError(f"Line {stmt.line}: cyclic Babel import detected: {cycle}")
+        if not module_path.exists():
+            raise BabelError(f"Line {stmt.line}: Babel module not found: {module_path}")
+
+        module_code = module_path.read_text(encoding="utf-8")
+        module_program = BabelParser(module_code).parse()
+        _raise_if_semantic_errors(module_program)
+
+        module_runtime = BabelRuntimeInterpreter(
+            module_program,
+            module_cache=self.module_cache,
+            import_stack=self.import_stack + [cache_key],
+        )
+        module_env: dict[str, Any] = {}
+        module_runtime._globals = module_env
+        module_runtime._run_block(
+            [s for s in module_program.body if not isinstance(s, FunctionDef)],
+            module_env,
+        )
+
+        module_obj = types.SimpleNamespace()
+        for name, value in module_env.items():
+            if not name.startswith("_"):
+                setattr(module_obj, name, value)
+        for name in module_runtime.functions:
+            setattr(
+                module_obj,
+                name,
+                (lambda *args, _name=name, _runtime=module_runtime: _runtime._call(_name, *args)),
+            )
+        self.module_cache[cache_key] = module_obj
+        return module_obj
+
+    def _call(self, name: str, *args: Any, env: Optional[dict[str, Any]] = None) -> Any:
+        if "." in name:
+            if env is None:
+                raise BabelError(f"Cannot resolve method call `{name}` without scope")
+            method_fn = self._eval(name, env)
+            if not callable(method_fn):
+                raise BabelError(f"Expression `{name}` is not callable")
+            return method_fn(*args)
+        if name in self._runtime_builtins():
+            return self._runtime_builtins()[name](*args)
         if name not in self.functions:
             raise BabelError(f"Unknown function: {name}")
         fn = self.functions[name]
-        local_env = {param_name: value for (param_name, _), value in zip(fn.params, args)}
-        try:
-            self._run_block(fn.body, local_env)
-        except ReturnSignal as signal:
-            return signal.value
-        return None
+        return self._invoke_function(fn, args)
+
+    def _lookup(self, name: str, env: dict[str, Any]) -> Any:
+        if name in env:
+            return env[name]
+        if name in self._globals:
+            return self._globals[name]
+        raise BabelError(f"Line {self._current_line}: `{name}` has no value yet. Give it one first, e.g. {name} = []")
+
+    def _set_line(self, line: int) -> bool:
+        self._current_line = line
+        return True
 
     def _eval_print(self, expr: str, env: dict[str, Any]) -> str:
-        return "".join(str(self._eval(part, env)) for part in split_top_level(expr))
+        return show_value(self._eval(expr, env))
 
     def _eval_condition(self, expr: str, env: dict[str, Any]) -> bool:
-        return bool(self._eval(normalize_condition(expr, "python"), env))
+        return bool(self._eval(expr, env))
 
     def _eval(self, expr: str, env: dict[str, Any]) -> Any:
-        length_expr = parse_length_expr(expr)
-        if length_expr:
-            return len(self._eval(length_expr, env))
-        range_parts = parse_range_expr(expr)
-        if range_parts:
-            start_expr, end_expr, step_expr = range_parts
-            start = self._eval(start_expr, env)
-            end = self._eval(end_expr, env)
-            step = self._eval(step_expr, env)
-            if step == 0:
-                raise BabelError("RANGE step cannot be 0")
-            stop = end + (1 if step > 0 else -1)
-            return range(start, stop, step)
-        py_expr = replace_call_syntax(expr, lambda arg: normalize_condition(arg, "python"))
-        py_expr = normalize_condition(py_expr, "python")
-        scope = dict(env)
-        for name in self.functions:
-            scope[name] = lambda *args, _name=name: self._call(_name, *args)
+        tree = self._ast_cache.get(expr)
+        if tree is None:
+            try:
+                tree = parse_expression(expr)
+            except ExprError as exc:
+                raise BabelError(f"Line {self._current_line}: `{expr}` is not valid: {exc}") from exc
+            self._ast_cache[expr] = tree
         try:
-            return eval(py_expr, {"__builtins__": {"range": range, "len": len}}, scope)
+            return evaluate_expression(tree, _RuntimeContext(self, env))
+        except BabelError:
+            raise
+        except ExprNameError as exc:
+            raise BabelError(
+                f"Line {self._current_line}: `{exc.name}` has no value yet. Give it one first, e.g. {exc.name} = 0"
+            ) from exc
+        except ExprError as exc:
+            raise BabelError(f"Line {self._current_line}: {exc}") from exc
+        except ZeroDivisionError as exc:
+            raise BabelError(f"Line {self._current_line}: cannot divide by zero in `{expr}`") from exc
+        except (ReturnSignal, BreakSignal, ContinueSignal):
+            raise
         except Exception as exc:
-            raise BabelError(f"Could not evaluate expression `{expr}`: {exc}") from exc
+            raise BabelError(f"Line {self._current_line}: could not work out `{expr}`: {exc}") from exc
+
+
+_SAFE_BUILTINS: dict[str, Any] = {
+    "range": range, "len": len, "abs": abs, "min": min, "max": max, "sum": sum,
+    "sorted": sorted, "str": str, "int": int, "float": float, "bool": bool,
+}
+
+
+class _RuntimeContext(ExprContext):
+    """Connects the expression evaluator to a running Babel program."""
+
+    def __init__(self, runtime: "BabelRuntimeInterpreter", env: dict[str, Any]):
+        self.runtime = runtime
+        self.env = env
+
+    def resolve(self, name: str) -> Any:
+        if name in self.env:
+            return self.env[name]
+        runtime = self.runtime
+        if name in runtime._globals:
+            return runtime._globals[name]
+        if name in runtime.functions:
+            return lambda *args, _name=name: runtime._call(_name, *args)
+        if name in runtime.classes:
+            return lambda *args, _name=name: runtime._instantiate_class(_name, *args)
+        builtins = runtime._runtime_builtins()
+        if name in builtins:
+            return builtins[name]
+        if name in _SAFE_BUILTINS:
+            return _SAFE_BUILTINS[name]
+        raise ExprNameError(name)
+
+    def new(self, class_name: str, args: list[Any]) -> Any:
+        return self.runtime._instantiate_class(class_name, *args)
+
+    def pointer(self, name: str) -> Any:
+        if name in self.env:
+            return BabelPointer(self.env, name)
+        if name in self.runtime._globals:
+            return BabelPointer(self.runtime._globals, name)
+        raise BabelError(f"Could not create pointer to unknown variable `{name}`")
+
+    def is_pointer(self, value: Any) -> bool:
+        return isinstance(value, BabelPointer)
+
+
+class BabelPointer:
+    def __init__(self, env: dict[str, Any], name: str):
+        self._env = env
+        self._name = name
+
+    def get(self) -> Any:
+        return self._env[self._name]
+
+    def set(self, value: Any) -> None:
+        self._env[self._name] = value
+
+    def __repr__(self) -> str:
+        return f"<pointer to {self._name}>"
 
 
 class CodeGenerator:
+    def __init__(self, type_context: Optional[TypeContext] = None, emit_all_helpers: bool = False):
+        self.type_context = type_context or TypeContext()
+        self.emit_all_helpers = emit_all_helpers
+    
     def generate(self, program: Program) -> str:
         raise NotImplementedError
 
@@ -694,18 +1560,134 @@ class CodeGenerator:
 
 class PythonGenerator(CodeGenerator):
     def generate(self, program: Program) -> str:
-        lines = [
-            "def _babel_join(*parts):",
-            "    return ''.join(str(part) for part in parts)",
-            "",
-        ]
+        features = _analyze_program_features(program)
+        lines: list[str] = []
+
+        need_any = self.emit_all_helpers or any(
+            [
+                features["needs_join"],
+                features["needs_concat"],
+                features["needs_len"],
+                features["needs_pointer"],
+                features["needs_mem"],
+            ]
+        )
+        if need_any:
+            lines.extend(["from typing import Any", ""])
+
+        if self.emit_all_helpers or features["needs_join"]:
+            lines.extend(
+                [
+                    "def _babel_text(value):",
+                    "    if isinstance(value, bool):",
+                    "        return 'true' if value else 'false'",
+                    "    if isinstance(value, float) and value.is_integer() and abs(value) < 1e15:",
+                    "        return str(int(value))",
+                    "    if isinstance(value, (list, tuple)):",
+                    "        return '[' + ', '.join(_babel_text(v) for v in value) + ']'",
+                    "    return str(value)",
+                    "",
+                    "def _babel_join(*parts):",
+                    "    if len(parts) > 1 and all(isinstance(p, (int, float)) and not isinstance(p, bool) for p in parts):",
+                    "        return _babel_text(sum(parts))",
+                    "    return ''.join(_babel_text(part) for part in parts)",
+                    "",
+                ]
+            )
+
+        if self.emit_all_helpers or features["needs_concat"]:
+            lines.extend(
+                [
+                    "def _babel_concat(*parts):",
+                    "    '''Babel concatenation with automatic type conversion'''",
+                    "    result = ''",
+                    "    for part in parts:",
+                    "        result += str(part)",
+                    "    return result",
+                    "",
+                ]
+            )
+
+        if self.emit_all_helpers or features["needs_len"]:
+            lines.extend(
+                [
+                    "def _babel_len(obj):",
+                    "    '''Safe length function that always uses built-in len'''",
+                    "    return __builtins__['len'](obj) if isinstance(__builtins__, dict) else __builtins__.len(obj)",
+                    "",
+                ]
+            )
+
+        if self.emit_all_helpers or features["needs_pointer"]:
+            lines.extend(
+                [
+                    "class _BabelPointer:",
+                    "    def __init__(self, env, name):",
+                    "        self._env = env",
+                    "        self._name = name",
+                    "",
+                    "    def get(self):",
+                    "        return self._env[self._name]",
+                    "",
+                    "    def set(self, value):",
+                    "        self._env[self._name] = value",
+                    "",
+                    "",
+                    "def _babel_set_deref(pointer, value):",
+                    "    pointer.set(value)",
+                    "",
+                ]
+            )
+
+        if self.emit_all_helpers or features["needs_mem"]:
+            lines.extend(
+                [
+                    "def MEM_NEW(size):",
+                    "    return [0 for _ in range(int(size))]",
+                    "",
+                    "def MEM_GET(buf, idx):",
+                    "    return buf[int(idx)]",
+                    "",
+                    "def MEM_SET(buf, idx, value):",
+                    "    buf[int(idx)] = value",
+                    "    return value",
+                    "",
+                    "def MEM_LEN(buf):",
+                    "    return len(buf)",
+                    "",
+                ]
+            )
+
         functions = [stmt for stmt in program.body if isinstance(stmt, FunctionDef)]
-        main = [stmt for stmt in program.body if not isinstance(stmt, FunctionDef)]
+        classes = [stmt for stmt in program.body if isinstance(stmt, ClassDef)]
+        main = [stmt for stmt in program.body if not isinstance(stmt, (FunctionDef, ClassDef))]
+        for cls in classes:
+            lines.extend(self._class_def(cls))
+            lines.append("")
         for fn in functions:
             lines.extend(self._function(fn))
             lines.append("")
         lines.extend(self._block(main, 0))
         return "\n".join(lines).rstrip() + "\n"
+
+    def _class_def(self, stmt: ClassDef) -> list[str]:
+        lines = [f"class {stmt.name}:"]
+        if not stmt.methods:
+            return lines + ["    pass"]
+        for method in stmt.methods:
+            params = [name for name, _ in method.params]
+            if not params or params[0] != "self":
+                params = ["self"] + params
+            is_ctor = method.name.lower() in {"init", "constructor"}
+            py_method_name = "__init__" if is_ctor else method.name
+            ret = "" if is_ctor or not method.return_type or method.return_type == "void" else f" -> {self._type(method.return_type)}"
+            lines.append(f"    def {py_method_name}({', '.join(params)}){ret}:")
+            body = self._block(method.body, 2)
+            lines.extend(body or ["        pass"])
+            lines.append("")
+        if lines and not lines[-1].strip():
+            lines.pop()
+        return lines
 
     def _function(self, stmt: FunctionDef) -> list[str]:
         params = []
@@ -722,6 +1704,11 @@ class PythonGenerator(CodeGenerator):
         for stmt in body:
             if isinstance(stmt, AssignStmt):
                 lines.append(f"{ind}{stmt.name} = {self.expr(stmt.expr)}")
+            elif isinstance(stmt, SetAttrStmt):
+                target = re.sub(r"\bthis\.", "self.", stmt.target)
+                lines.append(f"{ind}{target} = {self.expr(stmt.expr)}")
+            elif isinstance(stmt, SetDerefStmt):
+                lines.append(f"{ind}_babel_set_deref({self.expr(stmt.pointer_expr)}, {self.expr(stmt.expr)})")
             elif isinstance(stmt, SetIndexStmt):
                 lines.append(f"{ind}{stmt.name}[{self.expr(stmt.index)}] = {self.expr(stmt.expr)}")
             elif isinstance(stmt, AddStmt):
@@ -738,6 +1725,13 @@ class PythonGenerator(CodeGenerator):
                 lines.append(f"{ind}continue")
             elif isinstance(stmt, CallStmt):
                 lines.append(f"{ind}{stmt.name}({', '.join(self.expr(arg) for arg in stmt.args)})")
+            elif isinstance(stmt, FunctionDef):
+                lines.extend(f"{ind}{line}" for line in self._function(stmt))
+            elif isinstance(stmt, ImportStmt):
+                if stmt.is_babel_module:
+                    raise BabelError("IMPORT BABEL is runtime-only right now; use `run` mode for Babel modules")
+                alias = f" as {stmt.alias}" if stmt.alias else ""
+                lines.append(f"{ind}import {stmt.module}{alias}")
             elif isinstance(stmt, CommentStmt):
                 lines.append(f"{ind}# {stmt.text}")
             elif isinstance(stmt, DocStmt):
@@ -759,14 +1753,44 @@ class PythonGenerator(CodeGenerator):
         return lines
 
     def expr(self, expr: str) -> str:
-        length_expr = parse_length_expr(expr)
-        if length_expr:
-            return f"len({self.expr(length_expr)})"
+        expr = re.sub(r"\bthis\.", "self.", expr)
+        new_expr = parse_new_expr(expr)
+        if new_expr:
+            class_name, args = new_expr
+            return f"{class_name}({', '.join(self.expr(arg) for arg in args)})"
+        address_name = parse_address_of_expr(expr)
+        if address_name:
+            return f"_BabelPointer(locals(), '{address_name}')"
+        deref_expr = parse_deref_expr(expr)
+        if deref_expr:
+            return f"({self.expr(deref_expr)}).get()"
+        length_parts = parse_length_expr_with_rest(expr)
+        if length_parts:
+            length_expr, rest = length_parts
+            len_rendered = f"_babel_len({self.expr(length_expr)})"
+            if not rest:
+                return len_rendered
+            expr = f"{len_rendered} {rest}"
         range_parts = parse_range_expr(expr)
         if range_parts:
             start, end, step = [self.expr(part) for part in range_parts]
             return f"range({start}, {end} + (1 if {step} > 0 else -1), {step})"
-        return normalize_condition(replace_call_syntax(expr, self.expr), "python")
+        
+        # Normalize and apply call syntax conversion first
+        expr = normalize_condition(replace_call_syntax(replace_new_syntax(expr, self.expr), self.expr), "python")
+        
+        # Use _babel_concat ONLY when we detect string literals
+        # This is conservative: we only concatenate when we're sure a string is involved
+        parts = split_top_level(expr, "+")
+        if len(parts) > 1:
+            # Check if any part is a string literal
+            has_string_literal = any(part.strip().startswith(('"', "'")) for part in parts)
+            
+            if has_string_literal:
+                # If there's a string literal, use concat for safe type coercion
+                return "_babel_concat(" + ", ".join(parts) + ")"
+        
+        return expr
 
     def condition(self, expr: str) -> str:
         return normalize_condition(self.expr(expr), "python")
@@ -778,805 +1802,67 @@ class PythonGenerator(CodeGenerator):
         return {"int": "int", "string": "str", "bool": "bool"}.get(babel_type or "", "Any")
 
 
-class JavaScriptGenerator(CodeGenerator):
-    def generate(self, program: Program) -> str:
-        lines = [
-            "'use strict';",
-            "",
-            "function _babel_range(start, end, step = 1) {",
-            "    const values = [];",
-            "    if (step === 0) { throw new Error('RANGE step cannot be 0'); }",
-            "    if (step > 0) {",
-            "        for (let value = start; value <= end; value += step) values.push(value);",
-            "    } else {",
-            "        for (let value = start; value >= end; value += step) values.push(value);",
-            "    }",
-            "    return values;",
-            "}",
-            "",
-        ]
-        for stmt in program.body:
-            if isinstance(stmt, FunctionDef):
-                lines.extend(self._function(stmt))
-                lines.append("")
-        lines.extend(self._block([stmt for stmt in program.body if not isinstance(stmt, FunctionDef)], 0, set()))
-        return "\n".join(lines).rstrip() + "\n"
-
-    def _function(self, stmt: FunctionDef) -> list[str]:
-        params = ", ".join(name for name, _ in stmt.params)
-        return [f"function {stmt.name}({params}) {{"] + self._block(stmt.body, 1, set()) + ["}"]
-
-    def _block(self, body: list[Statement], indent: int, declared: set[str]) -> list[str]:
-        lines: list[str] = []
-        ind = "    " * indent
-        for stmt in body:
-            if isinstance(stmt, AssignStmt):
-                prefix = "var " if stmt.name not in declared else ""
-                declared.add(stmt.name)
-                lines.append(f"{ind}{prefix}{stmt.name} = {self.expr(stmt.expr)};")
-            elif isinstance(stmt, SetIndexStmt):
-                lines.append(f"{ind}{stmt.name}[{self.expr(stmt.index)}] = {self.expr(stmt.expr)};")
-            elif isinstance(stmt, AddStmt):
-                lines.append(f"{ind}{stmt.name} += {self.expr(stmt.expr)};")
-            elif isinstance(stmt, AppendStmt):
-                lines.append(f"{ind}{stmt.name}.push({self.expr(stmt.expr)});")
-            elif isinstance(stmt, PrintStmt):
-                lines.append(f"{ind}console.log({self.print_expr(stmt.expr)});")
-            elif isinstance(stmt, ReturnStmt):
-                lines.append(f"{ind}return {self.expr(stmt.expr)};")
-            elif isinstance(stmt, BreakStmt):
-                lines.append(f"{ind}break;")
-            elif isinstance(stmt, ContinueStmt):
-                lines.append(f"{ind}continue;")
-            elif isinstance(stmt, CallStmt):
-                lines.append(f"{ind}{stmt.name}({', '.join(self.expr(arg) for arg in stmt.args)});")
-            elif isinstance(stmt, CommentStmt):
-                lines.append(f"{ind}// {stmt.text}")
-            elif isinstance(stmt, DocStmt):
-                lines.append(f"{ind}/* {stmt.text} */")
-            elif isinstance(stmt, IfStmt):
-                for idx, branch in enumerate(stmt.branches):
-                    if idx == 0:
-                        lines.append(f"{ind}if ({self.condition(branch.condition or 'true')}) {{")
-                    elif branch.condition is None:
-                        lines.append(f"{ind}else {{")
-                    else:
-                        lines.append(f"{ind}else if ({self.condition(branch.condition)}) {{")
-                    lines.extend(self._block(branch.body, indent + 1, declared))
-                    lines.append(f"{ind}}}")
-            elif isinstance(stmt, WhileStmt):
-                lines.append(f"{ind}while ({self.condition(stmt.condition)}) {{")
-                lines.extend(self._block(stmt.body, indent + 1, declared))
-                lines.append(f"{ind}}}")
-            elif isinstance(stmt, ForStmt):
-                lines.append(f"{ind}for (const {stmt.var} of {self.expr(stmt.iterable)}) {{")
-                lines.extend(self._block(stmt.body, indent + 1, declared | {stmt.var}))
-                lines.append(f"{ind}}}")
-        return lines
-
-    def expr(self, expr: str) -> str:
-        length_expr = parse_length_expr(expr)
-        if length_expr:
-            return f"{self.expr(length_expr)}.length"
-        range_parts = parse_range_expr(expr)
-        if range_parts:
-            start, end, step = [self.expr(part) for part in range_parts]
-            return f"_babel_range({start}, {end}, {step})"
-        return normalize_condition(replace_call_syntax(expr, self.expr), "js")
-
-    def condition(self, expr: str) -> str:
-        return normalize_condition(self.expr(expr), "js")
-
-    def print_expr(self, expr: str) -> str:
-        return " + ".join(self.expr(part) for part in split_top_level(expr))
+def _typed_backend(module: str, func: str, **kwargs: Any):
+    def run(program: Program) -> str:
+        return getattr(importlib.import_module(module), func)(program, **kwargs)
+    return run
 
 
-class TypeScriptGenerator(JavaScriptGenerator):
-    def _function(self, stmt: FunctionDef) -> list[str]:
-        params = ", ".join(
-            f"{name}: {self._ts_type(param_type)}" for name, param_type in stmt.params
-        )
-        ret = self._ts_type(stmt.return_type or "void")
-        return [f"function {stmt.name}({params}): {ret} {{"] + self._block(stmt.body, 1, set()) + ["}"]
-
-    def _block(self, body: list[Statement], indent: int, declared: set[str]) -> list[str]:
-        lines: list[str] = []
-        ind = "    " * indent
-        for stmt in body:
-            if isinstance(stmt, AssignStmt):
-                prefix = f"let " if stmt.name not in declared else ""
-                annotation = f": {self._infer_ts_type(stmt.expr)}" if stmt.name not in declared else ""
-                declared.add(stmt.name)
-                lines.append(f"{ind}{prefix}{stmt.name}{annotation} = {self.expr(stmt.expr)};")
-            elif isinstance(stmt, SetIndexStmt):
-                lines.append(f"{ind}{stmt.name}[{self.expr(stmt.index)}] = {self.expr(stmt.expr)};")
-            elif isinstance(stmt, AddStmt):
-                lines.append(f"{ind}{stmt.name} += {self.expr(stmt.expr)};")
-            elif isinstance(stmt, AppendStmt):
-                lines.append(f"{ind}{stmt.name}.push({self.expr(stmt.expr)});")
-            elif isinstance(stmt, PrintStmt):
-                lines.append(f"{ind}console.log({self.print_expr(stmt.expr)});")
-            elif isinstance(stmt, ReturnStmt):
-                lines.append(f"{ind}return {self.expr(stmt.expr)};")
-            elif isinstance(stmt, BreakStmt):
-                lines.append(f"{ind}break;")
-            elif isinstance(stmt, ContinueStmt):
-                lines.append(f"{ind}continue;")
-            elif isinstance(stmt, CallStmt):
-                lines.append(f"{ind}{stmt.name}({', '.join(self.expr(arg) for arg in stmt.args)});")
-            elif isinstance(stmt, CommentStmt):
-                lines.append(f"{ind}// {stmt.text}")
-            elif isinstance(stmt, DocStmt):
-                lines.append(f"{ind}/* {stmt.text} */")
-            elif isinstance(stmt, IfStmt):
-                for idx, branch in enumerate(stmt.branches):
-                    if idx == 0:
-                        lines.append(f"{ind}if ({self.condition(branch.condition or 'true')}) {{")
-                    elif branch.condition is None:
-                        lines.append(f"{ind}else {{")
-                    else:
-                        lines.append(f"{ind}else if ({self.condition(branch.condition)}) {{")
-                    lines.extend(self._block(branch.body, indent + 1, declared))
-                    lines.append(f"{ind}}}")
-            elif isinstance(stmt, WhileStmt):
-                lines.append(f"{ind}while ({self.condition(stmt.condition)}) {{")
-                lines.extend(self._block(stmt.body, indent + 1, declared))
-                lines.append(f"{ind}}}")
-            elif isinstance(stmt, ForStmt):
-                lines.append(f"{ind}for (const {stmt.var} of {self.expr(stmt.iterable)}) {{")
-                lines.extend(self._block(stmt.body, indent + 1, declared | {stmt.var}))
-                lines.append(f"{ind}}}")
-        return lines
-
-    def _ts_type(self, babel_type: Optional[str]) -> str:
-        return {"int": "number", "string": "string", "bool": "boolean", "void": "void"}.get(babel_type or "", "number")
-
-    def _infer_ts_type(self, expr: str) -> str:
-        stripped = expr.strip()
-        if parse_list_literal(stripped) is not None or parse_range_expr(stripped):
-            return "number[]"
-        if re.match(r'^["\']', stripped):
-            return "string"
-        if normalize_condition(stripped, "js") in ("true", "false"):
-            return "boolean"
-        return "number"
-
-
-class JavaGenerator(JavaScriptGenerator):
-    def generate(self, program: Program) -> str:
-        lines = [
-            "import java.util.Arrays;",
-            "",
-            "public class Output {",
-            "    public static String _babel_text(int[] values) {",
-            "        return Arrays.toString(values);",
-            "    }",
-            "",
-            "    public static String _babel_text(Object value) {",
-            "        if (value instanceof int[]) { return Arrays.toString((int[]) value); }",
-            "        return String.valueOf(value);",
-            "    }",
-            "",
-            "    public static String _babel_join(Object... parts) {",
-            "        StringBuilder builder = new StringBuilder();",
-            "        for (Object part : parts) { builder.append(_babel_text(part)); }",
-            "        return builder.toString();",
-            "    }",
-            "",
-            "    public static int[] _babel_append(int[] values, int item) {",
-            "        int[] copy = Arrays.copyOf(values, values.length + 1);",
-            "        copy[copy.length - 1] = item;",
-            "        return copy;",
-            "    }",
-            "",
-            "    public static int[] _babel_range(int start, int end, int step) {",
-            "        if (step == 0) { throw new IllegalArgumentException(\"RANGE step cannot be 0\"); }",
-            "        int size = Math.max(0, ((end - start) / step) + 1);",
-            "        int[] values = new int[size];",
-            "        int value = start;",
-            "        for (int i = 0; i < size; i++) {",
-            "            values[i] = value;",
-            "            value += step;",
-            "        }",
-            "        return values;",
-            "    }",
-            "",
-        ]
-        for stmt in program.body:
-            if isinstance(stmt, FunctionDef):
-                lines.extend("    " + line for line in self._function(stmt))
-                lines.append("")
-        lines.append("    public static void main(String[] args) {")
-        lines.extend(self._block([stmt for stmt in program.body if not isinstance(stmt, FunctionDef)], 2, set()))
-        lines.append("    }")
-        lines.append("}")
-        return "\n".join(lines).rstrip() + "\n"
-
-    def _function(self, stmt: FunctionDef) -> list[str]:
-        params = ", ".join(f"{self._java_type(param_type)} {name}" for name, param_type in stmt.params)
-        ret = self._java_type(stmt.return_type or "int")
-        return [f"public static {ret} {stmt.name}({params}) {{"] + self._block(stmt.body, 1, set()) + ["}"]
-
-    def _block(self, body: list[Statement], indent: int, declared: set[str]) -> list[str]:
-        lines: list[str] = []
-        ind = "    " * indent
-        for stmt in body:
-            if isinstance(stmt, AssignStmt):
-                prefix = f"{self._infer_type(stmt.expr)} " if stmt.name not in declared else ""
-                declared.add(stmt.name)
-                lines.append(f"{ind}{prefix}{stmt.name} = {self.expr(stmt.expr)};")
-            elif isinstance(stmt, SetIndexStmt):
-                lines.append(f"{ind}{stmt.name}[{self.expr(stmt.index)}] = {self.expr(stmt.expr)};")
-            elif isinstance(stmt, AddStmt):
-                lines.append(f"{ind}{stmt.name} += {self.expr(stmt.expr)};")
-            elif isinstance(stmt, AppendStmt):
-                lines.append(f"{ind}{stmt.name} = _babel_append({stmt.name}, {self.expr(stmt.expr)});")
-            elif isinstance(stmt, PrintStmt):
-                lines.append(f"{ind}System.out.println({self.print_expr(stmt.expr)});")
-            elif isinstance(stmt, ReturnStmt):
-                lines.append(f"{ind}return {self.expr(stmt.expr)};")
-            elif isinstance(stmt, BreakStmt):
-                lines.append(f"{ind}break;")
-            elif isinstance(stmt, ContinueStmt):
-                lines.append(f"{ind}continue;")
-            elif isinstance(stmt, CallStmt):
-                lines.append(f"{ind}{stmt.name}({', '.join(self.expr(arg) for arg in stmt.args)});")
-            elif isinstance(stmt, CommentStmt):
-                lines.append(f"{ind}// {stmt.text}")
-            elif isinstance(stmt, DocStmt):
-                lines.append(f"{ind}/* {stmt.text} */")
-            elif isinstance(stmt, IfStmt):
-                for name, expr in self._nested_assignments(stmt.branches).items():
-                    if name not in declared:
-                        declared.add(name)
-                        lines.append(f"{ind}{self._infer_type(expr)} {name} = {self._default_value(expr)};")
-                for idx, branch in enumerate(stmt.branches):
-                    if idx == 0:
-                        lines.append(f"{ind}if ({self.condition(branch.condition or 'true')}) {{")
-                    elif branch.condition is None:
-                        lines.append(f"{ind}else {{")
-                    else:
-                        lines.append(f"{ind}else if ({self.condition(branch.condition)}) {{")
-                    lines.extend(self._block(branch.body, indent + 1, declared))
-                    lines.append(f"{ind}}}")
-            elif isinstance(stmt, WhileStmt):
-                lines.append(f"{ind}while ({self.condition(stmt.condition)}) {{")
-                lines.extend(self._block(stmt.body, indent + 1, declared))
-                lines.append(f"{ind}}}")
-            elif isinstance(stmt, ForStmt):
-                lines.append(f"{ind}for (int {stmt.var} : {self.expr(stmt.iterable)}) {{")
-                lines.extend(self._block(stmt.body, indent + 1, declared | {stmt.var}))
-                lines.append(f"{ind}}}")
-        return lines
-
-    def _nested_assignments(self, branches: list[IfBranch]) -> dict[str, str]:
-        assigned: dict[str, str] = {}
-
-        def visit(body: list[Statement]) -> None:
-            for stmt in body:
-                if isinstance(stmt, AssignStmt):
-                    assigned.setdefault(stmt.name, stmt.expr)
-                elif isinstance(stmt, IfStmt):
-                    for branch in stmt.branches:
-                        visit(branch.body)
-                elif isinstance(stmt, (WhileStmt, ForStmt)):
-                    visit(stmt.body)
-
-        for branch in branches:
-            visit(branch.body)
-        return assigned
-
-    def _java_type(self, babel_type: Optional[str]) -> str:
-        return {"int": "int", "string": "String", "bool": "boolean", "void": "void"}.get(babel_type or "", "int")
-
-    def _infer_type(self, expr: str) -> str:
-        stripped = expr.strip()
-        if parse_list_literal(stripped) is not None or parse_range_expr(stripped):
-            return "int[]"
-        if re.match(r'^["\']', stripped):
-            return "String"
-        if normalize_condition(stripped, "js") in ("true", "false"):
-            return "boolean"
-        return "int"
-
-    def _default_value(self, expr: str) -> str:
-        inferred = self._infer_type(expr)
-        if inferred == "String":
-            return '""'
-        if inferred == "boolean":
-            return "false"
-        if inferred == "int[]":
-            return "new int[]{}"
-        return "0"
-
-    def expr(self, expr: str) -> str:
-        length_expr = parse_length_expr(expr)
-        if length_expr:
-            return f"{self.expr(length_expr)}.length"
-        list_items = parse_list_literal(expr)
-        if list_items is not None:
-            return "new int[]{" + ", ".join(self.expr(item) for item in list_items) + "}"
-        return super().expr(expr)
-
-    def print_expr(self, expr: str) -> str:
-        return "_babel_join(" + ", ".join(self.expr(part) for part in split_top_level(expr)) + ")"
-
-
-class CppGenerator(JavaScriptGenerator):
-    def generate(self, program: Program) -> str:
-        lines = [
-            "#include <iostream>",
-            "#include <sstream>",
-            "#include <string>",
-            "#include <vector>",
-            "",
-            "std::vector<int> _babel_range(int start, int end, int step = 1) {",
-            "    std::vector<int> values;",
-            "    if (step == 0) { return values; }",
-            "    if (step > 0) {",
-            "        for (int value = start; value <= end; value += step) values.push_back(value);",
-            "    } else {",
-            "        for (int value = start; value >= end; value += step) values.push_back(value);",
-            "    }",
-            "    return values;",
-            "}",
-            "",
-            "std::string _babel_text(const std::vector<int>& values) {",
-            "    std::ostringstream out;",
-            "    out << \"[\";",
-            "    for (size_t i = 0; i < values.size(); ++i) {",
-            "        if (i) out << \", \";",
-            "        out << values[i];",
-            "    }",
-            "    out << \"]\";",
-            "    return out.str();",
-            "}",
-            "",
-            "template <typename T>",
-            "std::string _babel_text(const T& value) {",
-            "    std::ostringstream out;",
-            "    out << value;",
-            "    return out.str();",
-            "}",
-            "",
-            "template <typename... Parts>",
-            "std::string _babel_join(const Parts&... parts) {",
-            "    std::string result;",
-            "    ((result += _babel_text(parts)), ...);",
-            "    return result;",
-            "}",
-            "",
-        ]
-        for stmt in program.body:
-            if isinstance(stmt, FunctionDef):
-                lines.extend(self._function(stmt))
-                lines.append("")
-        lines.append("int main() {")
-        lines.extend(self._block([stmt for stmt in program.body if not isinstance(stmt, FunctionDef)], 1, set()))
-        lines.append("    return 0;")
-        lines.append("}")
-        return "\n".join(lines).rstrip() + "\n"
-
-    def _function(self, stmt: FunctionDef) -> list[str]:
-        params = ", ".join(f"{self._cpp_type(param_type)} {name}" for name, param_type in stmt.params)
-        return_type = self._cpp_type(stmt.return_type or "int")
-        return [f"{return_type} {stmt.name}({params}) {{"] + self._block(stmt.body, 1, set()) + ["}"]
-
-    def _block(self, body: list[Statement], indent: int, declared: set[str]) -> list[str]:
-        lines: list[str] = []
-        ind = "    " * indent
-        for stmt in body:
-            if isinstance(stmt, AssignStmt):
-                prefix = f"{self._infer_type(stmt.expr)} " if stmt.name not in declared else ""
-                declared.add(stmt.name)
-                lines.append(f"{ind}{prefix}{stmt.name} = {self.expr(stmt.expr)};")
-            elif isinstance(stmt, SetIndexStmt):
-                lines.append(f"{ind}{stmt.name}[{self.expr(stmt.index)}] = {self.expr(stmt.expr)};")
-            elif isinstance(stmt, AddStmt):
-                lines.append(f"{ind}{stmt.name} += {self.expr(stmt.expr)};")
-            elif isinstance(stmt, AppendStmt):
-                lines.append(f"{ind}{stmt.name}.push_back({self.expr(stmt.expr)});")
-            elif isinstance(stmt, PrintStmt):
-                lines.append(f"{ind}std::cout << {self.print_expr(stmt.expr)} << std::endl;")
-            elif isinstance(stmt, ReturnStmt):
-                lines.append(f"{ind}return {self.expr(stmt.expr)};")
-            elif isinstance(stmt, BreakStmt):
-                lines.append(f"{ind}break;")
-            elif isinstance(stmt, ContinueStmt):
-                lines.append(f"{ind}continue;")
-            elif isinstance(stmt, CallStmt):
-                lines.append(f"{ind}{stmt.name}({', '.join(self.expr(arg) for arg in stmt.args)});")
-            elif isinstance(stmt, CommentStmt):
-                lines.append(f"{ind}// {stmt.text}")
-            elif isinstance(stmt, DocStmt):
-                lines.append(f"{ind}/* {stmt.text} */")
-            elif isinstance(stmt, IfStmt):
-                for name, expr in JavaGenerator()._nested_assignments(stmt.branches).items():
-                    if name not in declared:
-                        declared.add(name)
-                        lines.append(f"{ind}{self._infer_type(expr)} {name} = {self._default_value(expr)};")
-                for idx, branch in enumerate(stmt.branches):
-                    if idx == 0:
-                        lines.append(f"{ind}if ({self.condition(branch.condition or 'true')}) {{")
-                    elif branch.condition is None:
-                        lines.append(f"{ind}else {{")
-                    else:
-                        lines.append(f"{ind}else if ({self.condition(branch.condition)}) {{")
-                    lines.extend(self._block(branch.body, indent + 1, declared))
-                    lines.append(f"{ind}}}")
-            elif isinstance(stmt, WhileStmt):
-                lines.append(f"{ind}while ({self.condition(stmt.condition)}) {{")
-                lines.extend(self._block(stmt.body, indent + 1, declared))
-                lines.append(f"{ind}}}")
-            elif isinstance(stmt, ForStmt):
-                lines.append(f"{ind}for (int {stmt.var} : {self.expr(stmt.iterable)}) {{")
-                lines.extend(self._block(stmt.body, indent + 1, declared | {stmt.var}))
-                lines.append(f"{ind}}}")
-        return lines
-
-    def expr(self, expr: str) -> str:
-        length_expr = parse_length_expr(expr)
-        if length_expr:
-            return f"{self.expr(length_expr)}.size()"
-        list_items = parse_list_literal(expr)
-        if list_items is not None:
-            return "std::vector<int>{" + ", ".join(self.expr(item) for item in list_items) + "}"
-        return normalize_condition(replace_call_syntax(expr, self.expr), "js")
-
-    def print_expr(self, expr: str) -> str:
-        return "_babel_join(" + ", ".join(self.expr(part) for part in split_top_level(expr)) + ")"
-
-    def _cpp_type(self, babel_type: Optional[str]) -> str:
-        return {"int": "int", "string": "std::string", "bool": "bool", "void": "void"}.get(babel_type or "", "int")
-
-    def _infer_type(self, expr: str) -> str:
-        stripped = expr.strip()
-        if parse_list_literal(stripped) is not None or parse_range_expr(stripped):
-            return "std::vector<int>"
-        if re.match(r'^["\']', stripped):
-            return "std::string"
-        if normalize_condition(stripped, "js") in ("true", "false"):
-            return "bool"
-        return "int"
-
-    def _default_value(self, expr: str) -> str:
-        inferred = self._infer_type(expr)
-        if inferred == "std::string":
-            return '""'
-        if inferred == "bool":
-            return "false"
-        if inferred == "std::vector<int>":
-            return "{}"
-        return "0"
-
-
-class CGenerator(CppGenerator):
-    def generate(self, program: Program) -> str:
-        lines = [
-            "#include <stdbool.h>",
-            "#include <stdio.h>",
-            "#include <stdlib.h>",
-            "",
-            "typedef struct { int* data; int len; int cap; } IntList;",
-            "",
-            "IntList _babel_list_from_array(const int* data, int len) {",
-            "    IntList list;",
-            "    list.len = len;",
-            "    list.cap = len > 0 ? len : 1;",
-            "    list.data = (int*)malloc(sizeof(int) * list.cap);",
-            "    for (int i = 0; i < len; ++i) list.data[i] = data[i];",
-            "    return list;",
-            "}",
-            "",
-            "void _babel_list_append(IntList* list, int item) {",
-            "    if (list->len >= list->cap) {",
-            "        list->cap *= 2;",
-            "        list->data = (int*)realloc(list->data, sizeof(int) * list->cap);",
-            "    }",
-            "    list->data[list->len++] = item;",
-            "}",
-            "",
-            "IntList _babel_range(int start, int end, int step) {",
-            "    IntList list = _babel_list_from_array(NULL, 0);",
-            "    if (step == 0) return list;",
-            "    if (step > 0) {",
-            "        for (int value = start; value <= end; value += step) _babel_list_append(&list, value);",
-            "    } else {",
-            "        for (int value = start; value >= end; value += step) _babel_list_append(&list, value);",
-            "    }",
-            "    return list;",
-            "}",
-            "",
-            "void _babel_print_list(IntList list) {",
-            "    printf(\"[\");",
-            "    for (int i = 0; i < list.len; ++i) {",
-            "        if (i) printf(\", \");",
-            "        printf(\"%d\", list.data[i]);",
-            "    }",
-            "    printf(\"]\");",
-            "}",
-            "",
-        ]
-        for stmt in program.body:
-            if isinstance(stmt, FunctionDef):
-                lines.extend(self._function(stmt))
-                lines.append("")
-        lines.append("int main(void) {")
-        lines.extend(self._block([stmt for stmt in program.body if not isinstance(stmt, FunctionDef)], 1, {}))
-        lines.append("    return 0;")
-        lines.append("}")
-        return "\n".join(lines).rstrip() + "\n"
-
-    def _function(self, stmt: FunctionDef) -> list[str]:
-        params = ", ".join(f"{self._c_type(param_type)} {name}" for name, param_type in stmt.params)
-        return_type = self._c_type(stmt.return_type or "int")
-        declared = {name: self._c_type(param_type) for name, param_type in stmt.params}
-        return [f"{return_type} {stmt.name}({params}) {{"] + self._block(stmt.body, 1, declared) + ["}"]
-
-    def _block(self, body: list[Statement], indent: int, declared) -> list[str]:
-        lines: list[str] = []
-        ind = "    " * indent
-        for stmt in body:
-            if isinstance(stmt, AssignStmt):
-                inferred = self._infer_c_type(stmt.expr)
-                prefix = f"{inferred} " if stmt.name not in declared else ""
-                declared[stmt.name] = declared.get(stmt.name, inferred)
-                lines.append(f"{ind}{prefix}{stmt.name} = {self.expr(stmt.expr)};")
-            elif isinstance(stmt, SetIndexStmt):
-                lines.append(f"{ind}{stmt.name}.data[{self.expr(stmt.index)}] = {self.expr(stmt.expr)};")
-            elif isinstance(stmt, AddStmt):
-                lines.append(f"{ind}{stmt.name} += {self.expr(stmt.expr)};")
-            elif isinstance(stmt, AppendStmt):
-                lines.append(f"{ind}_babel_list_append(&{stmt.name}, {self.expr(stmt.expr)});")
-            elif isinstance(stmt, PrintStmt):
-                lines.extend(self._print_lines(stmt.expr, indent, declared))
-            elif isinstance(stmt, ReturnStmt):
-                lines.append(f"{ind}return {self.expr(stmt.expr)};")
-            elif isinstance(stmt, BreakStmt):
-                lines.append(f"{ind}break;")
-            elif isinstance(stmt, ContinueStmt):
-                lines.append(f"{ind}continue;")
-            elif isinstance(stmt, CallStmt):
-                lines.append(f"{ind}{stmt.name}({', '.join(self.expr(arg) for arg in stmt.args)});")
-            elif isinstance(stmt, CommentStmt):
-                lines.append(f"{ind}// {stmt.text}")
-            elif isinstance(stmt, DocStmt):
-                lines.append(f"{ind}/* {stmt.text} */")
-            elif isinstance(stmt, IfStmt):
-                for name, expr in JavaGenerator()._nested_assignments(stmt.branches).items():
-                    if name not in declared:
-                        declared[name] = self._infer_c_type(expr)
-                        lines.append(f"{ind}{declared[name]} {name} = {self._default_c_value(expr)};")
-                for idx, branch in enumerate(stmt.branches):
-                    if idx == 0:
-                        lines.append(f"{ind}if ({self.condition(branch.condition or 'true')}) {{")
-                    elif branch.condition is None:
-                        lines.append(f"{ind}else {{")
-                    else:
-                        lines.append(f"{ind}else if ({self.condition(branch.condition)}) {{")
-                    lines.extend(self._block(branch.body, indent + 1, declared))
-                    lines.append(f"{ind}}}")
-            elif isinstance(stmt, WhileStmt):
-                lines.append(f"{ind}while ({self.condition(stmt.condition)}) {{")
-                lines.extend(self._block(stmt.body, indent + 1, declared))
-                lines.append(f"{ind}}}")
-            elif isinstance(stmt, ForStmt):
-                range_name = f"_babel_range_{stmt.var}_{stmt.line}"
-                lines.append(f"{ind}IntList {range_name} = {self.expr(stmt.iterable)};")
-                lines.append(f"{ind}for (int _i = 0; _i < {range_name}.len; ++_i) {{")
-                lines.append(f"{ind}    int {stmt.var} = {range_name}.data[_i];")
-                loop_declared = dict(declared)
-                loop_declared[stmt.var] = "int"
-                lines.extend(self._block(stmt.body, indent + 1, loop_declared))
-                lines.append(f"{ind}}}")
-        return lines
-
-    def expr(self, expr: str) -> str:
-        length_expr = parse_length_expr(expr)
-        if length_expr:
-            return f"{self.expr(length_expr)}.len"
-        list_items = parse_list_literal(expr)
-        if list_items is not None:
-            values = ", ".join(self.expr(item) for item in list_items)
-            return f"_babel_list_from_array((int[]){{{values}}}, {len(list_items)})"
-        range_parts = parse_range_expr(expr)
-        if range_parts:
-            start, end, step = [self.expr(part) for part in range_parts]
-            return f"_babel_range({start}, {end}, {step})"
-        expr = normalize_condition(replace_call_syntax(expr, self.expr), "js")
-        expr = re.sub(r"\b([A-Za-z_]\w*)\[(.+?)\]", r"\1.data[\2]", expr)
-        expr = re.sub(r"\btrue\b", "true", expr)
-        expr = re.sub(r"\bfalse\b", "false", expr)
-        return expr
-
-    def condition(self, expr: str) -> str:
-        return self.expr(expr)
-
-    def _print_lines(self, expr: str, indent: int, declared: dict[str, str]) -> list[str]:
-        lines: list[str] = []
-        ind = "    " * indent
-        for part in split_top_level(expr):
-            stripped = part.strip()
-            if re.match(r'^["\']', stripped):
-                lines.append(f"{ind}printf(\"%s\", {self.expr(stripped)});")
-            elif parse_list_literal(stripped) is not None:
-                tmp = f"_babel_print_tmp_{len(lines)}"
-                lines.append(f"{ind}IntList {tmp} = {self.expr(stripped)};")
-                lines.append(f"{ind}_babel_print_list({tmp});")
-            elif re.match(r"^[A-Za-z_]\w*$", stripped):
-                if declared.get(stripped) == "IntList":
-                    lines.append(f"{ind}_babel_print_list({stripped});")
-                elif declared.get(stripped) == "const char*":
-                    lines.append(f"{ind}printf(\"%s\", {self.expr(stripped)});")
-                else:
-                    lines.append(f"{ind}printf(\"%d\", {self.expr(stripped)});")
-            else:
-                lines.append(f"{ind}printf(\"%d\", {self.expr(stripped)});")
-        lines.append(f"{ind}printf(\"\\n\");")
-        return lines
-
-    def _infer_c_type(self, expr: str) -> str:
-        stripped = expr.strip()
-        if parse_list_literal(stripped) is not None or parse_range_expr(stripped):
-            return "IntList"
-        if re.match(r'^["\']', stripped):
-            return "const char*"
-        if normalize_condition(stripped, "js") in ("true", "false"):
-            return "bool"
-        return "int"
-
-    def _default_c_value(self, expr: str) -> str:
-        inferred = self._infer_c_type(expr)
-        if inferred == "const char*":
-            return '""'
-        if inferred == "bool":
-            return "false"
-        if inferred == "IntList":
-            return "_babel_list_from_array(NULL, 0)"
-        return "0"
-
-    def _c_type(self, babel_type: Optional[str]) -> str:
-        return {"int": "int", "string": "const char*", "bool": "bool", "void": "void"}.get(babel_type or "", "int")
-
-
-class RustGenerator(JavaScriptGenerator):
-    def generate(self, program: Program) -> str:
-        lines = [
-            "fn _babel_range(start: i32, end: i32, step: i32) -> Vec<i32> {",
-            "    let mut values = Vec::new();",
-            "    if step == 0 { return values; }",
-            "    let mut value = start;",
-            "    if step > 0 {",
-            "        while value <= end { values.push(value); value += step; }",
-            "    } else {",
-            "        while value >= end { values.push(value); value += step; }",
-            "    }",
-            "    values",
-            "}",
-            "",
-        ]
-        for stmt in program.body:
-            if isinstance(stmt, FunctionDef):
-                lines.extend(self._function(stmt))
-                lines.append("")
-        lines.append("fn main() {")
-        lines.extend(self._block([stmt for stmt in program.body if not isinstance(stmt, FunctionDef)], 1, set()))
-        lines.append("}")
-        return "\n".join(lines).rstrip() + "\n"
-
-    def _function(self, stmt: FunctionDef) -> list[str]:
-        params = ", ".join(f"{name}: {self._rust_type(param_type)}" for name, param_type in stmt.params)
-        ret = "" if not stmt.return_type or stmt.return_type == "void" else f" -> {self._rust_type(stmt.return_type)}"
-        return [f"fn {stmt.name}({params}){ret} {{"] + self._block(stmt.body, 1, set()) + ["}"]
-
-    def _block(self, body: list[Statement], indent: int, declared: set[str]) -> list[str]:
-        lines: list[str] = []
-        ind = "    " * indent
-        for stmt in body:
-            if isinstance(stmt, AssignStmt):
-                prefix = "let mut " if stmt.name not in declared else ""
-                declared.add(stmt.name)
-                lines.append(f"{ind}{prefix}{stmt.name} = {self.expr(stmt.expr)};")
-            elif isinstance(stmt, SetIndexStmt):
-                lines.append(f"{ind}{stmt.name}[{self.expr(stmt.index)} as usize] = {self.expr(stmt.expr)};")
-            elif isinstance(stmt, AddStmt):
-                lines.append(f"{ind}{stmt.name} += {self.expr(stmt.expr)};")
-            elif isinstance(stmt, AppendStmt):
-                lines.append(f"{ind}{stmt.name}.push({self.expr(stmt.expr)});")
-            elif isinstance(stmt, PrintStmt):
-                lines.append(f"{ind}println!(\"{{}}\", {self.print_expr(stmt.expr)});")
-            elif isinstance(stmt, ReturnStmt):
-                lines.append(f"{ind}return {self.expr(stmt.expr)};")
-            elif isinstance(stmt, BreakStmt):
-                lines.append(f"{ind}break;")
-            elif isinstance(stmt, ContinueStmt):
-                lines.append(f"{ind}continue;")
-            elif isinstance(stmt, CallStmt):
-                lines.append(f"{ind}{stmt.name}({', '.join(self.expr(arg) for arg in stmt.args)});")
-            elif isinstance(stmt, CommentStmt):
-                lines.append(f"{ind}// {stmt.text}")
-            elif isinstance(stmt, DocStmt):
-                lines.append(f"{ind}/* {stmt.text} */")
-            elif isinstance(stmt, IfStmt):
-                for idx, branch in enumerate(stmt.branches):
-                    if idx == 0:
-                        lines.append(f"{ind}if {self.condition(branch.condition or 'TRUE')} {{")
-                    elif branch.condition is None:
-                        lines.append(f"{ind}else {{")
-                    else:
-                        lines.append(f"{ind}else if {self.condition(branch.condition)} {{")
-                    lines.extend(self._block(branch.body, indent + 1, declared))
-                    lines.append(f"{ind}}}")
-            elif isinstance(stmt, WhileStmt):
-                lines.append(f"{ind}while {self.condition(stmt.condition)} {{")
-                lines.extend(self._block(stmt.body, indent + 1, declared))
-                lines.append(f"{ind}}}")
-            elif isinstance(stmt, ForStmt):
-                lines.append(f"{ind}for {stmt.var} in {self.expr(stmt.iterable)} {{")
-                lines.extend(self._block(stmt.body, indent + 1, declared | {stmt.var}))
-                lines.append(f"{ind}}}")
-        return lines
-
-    def expr(self, expr: str) -> str:
-        length_expr = parse_length_expr(expr)
-        if length_expr:
-            return f"{self.expr(length_expr)}.len() as i32"
-        list_items = parse_list_literal(expr)
-        if list_items is not None:
-            return "vec![" + ", ".join(self.expr(item) for item in list_items) + "]"
-        range_parts = parse_range_expr(expr)
-        if range_parts:
-            start, end, step = [self.expr(part) for part in range_parts]
-            return f"_babel_range({start}, {end}, {step})"
-        expr = normalize_condition(replace_call_syntax(expr, self.expr), "js")
-        expr = re.sub(r"([A-Za-z_]\w*)\[(.+?)\]", r"\1[\2 as usize]", expr)
-        return expr
-
-    def condition(self, expr: str) -> str:
-        return self.expr(expr)
-
-    def print_expr(self, expr: str) -> str:
-        parts = []
-        for part in split_top_level(expr):
-            rendered = self.expr(part)
-            if parse_list_literal(part) is not None or re.match(r"^[A-Za-z_]\w*$", part.strip()):
-                parts.append(f"format!(\"{{:?}}\", {rendered})")
-            else:
-                parts.append(f"format!(\"{{}}\", {rendered})")
-        return "vec![" + ", ".join(parts) + "].join(\"\")" if parts else 'String::new()'
-
-    def _rust_type(self, babel_type: Optional[str]) -> str:
-        return {"int": "i32", "string": "String", "bool": "bool", "void": "()"}.get(babel_type or "", "i32")
+_TYPED_BACKENDS: dict[TargetLang, Any] = {
+    TargetLang.JAVASCRIPT: _typed_backend("babel_codegen", "generate_js"),
+    TargetLang.TYPESCRIPT: _typed_backend("babel_codegen", "generate_js", typescript=True),
+    TargetLang.JAVA: _typed_backend("babel_codegen_c", "generate_java"),
+    TargetLang.CPP: _typed_backend("babel_codegen_c", "generate_cpp"),
+    TargetLang.RUST: _typed_backend("babel_codegen_rust", "generate_rust"),
+    TargetLang.C: _typed_backend("babel_codegen_c", "generate_c"),
+}
 
 
 class BabelInterpreter:
-    def __init__(self, target_lang: TargetLang = TargetLang.PYTHON):
+    def __init__(self, target_lang: TargetLang = TargetLang.PYTHON, emit_all_helpers: bool = False):
         self.target_lang = target_lang
         self.errors: list[str] = []
+        self.emit_all_helpers = emit_all_helpers
 
     def parse(self, code: str) -> Program:
         return BabelParser(code).parse()
 
     def run(self, code: str) -> list[str]:
-        return BabelRuntimeInterpreter(self.parse(code)).run()
+        program = self.parse(code)
+        _raise_if_semantic_errors(program)
+        return BabelRuntimeInterpreter(program).run()
 
-    def check(self, code: str) -> list[str]:
+    def check(self, code: str, strict: bool = False) -> list[str]:
         try:
-            self.parse(code)
+            program = self.parse(code)
         except BabelError as exc:
             return [str(exc)]
-        return []
+        diagnostics = _check_expression_syntax(program)
+        diagnostics.extend(BabelSemanticValidator(program).validate())
+        if strict:
+            diagnostics.extend(BabelStrictAnalyzer(program).validate())
+        return diagnostics
 
     def compile(self, code: str, output_file: Optional[str] = None) -> str:
         program = self.parse(code)
+        validator = BabelSemanticValidator(program)
+        _raise_if_semantic_errors(program, validator)
+        if self.target_lang != TargetLang.PYTHON and _contains_python_runtime_only_features(program):
+            raise BabelError(
+                "This program uses Python-runtime-only features (IMPORT, ADDRESS OF, DEREF). "
+                "Compile with target `python` or remove those features for cross-compilation."
+            )
+        if self.target_lang in _TYPED_BACKENDS:
+            from babel_codegen import CodegenError
+            try:
+                compiled = _TYPED_BACKENDS[self.target_lang](program)
+            except CodegenError as exc:
+                raise BabelError(str(exc)) from exc
+            if output_file:
+                Path(output_file).write_text(compiled, encoding="utf-8")
+            return compiled
         generators: dict[TargetLang, CodeGenerator] = {
-            TargetLang.PYTHON: PythonGenerator(),
-            TargetLang.JAVASCRIPT: JavaScriptGenerator(),
-            TargetLang.TYPESCRIPT: TypeScriptGenerator(),
-            TargetLang.JAVA: JavaGenerator(),
-            TargetLang.RUST: RustGenerator(),
-            TargetLang.C: CGenerator(),
-            TargetLang.CPP: CppGenerator(),
+            TargetLang.PYTHON: PythonGenerator(validator.type_context, emit_all_helpers=self.emit_all_helpers),
         }
         if self.target_lang not in generators:
             raise BabelError(f"No compiler implemented for language: {self.target_lang.value}")
@@ -1586,92 +1872,798 @@ class BabelInterpreter:
         return compiled
 
 
+def _contains_python_runtime_only_features(program: Program) -> bool:
+    def expr_has_pointer_feature(expr: str) -> bool:
+        return parse_address_of_expr(expr) is not None or parse_deref_expr(expr) is not None
+
+    def walk(body: list[Statement]) -> bool:
+        for stmt in body:
+            if isinstance(stmt, ImportStmt):
+                return True
+            if isinstance(stmt, SetDerefStmt):
+                return True
+            if isinstance(stmt, AssignStmt) and expr_has_pointer_feature(stmt.expr):
+                return True
+            if isinstance(stmt, SetIndexStmt) and (expr_has_pointer_feature(stmt.index) or expr_has_pointer_feature(stmt.expr)):
+                return True
+            if isinstance(stmt, AddStmt) and expr_has_pointer_feature(stmt.expr):
+                return True
+            if isinstance(stmt, AppendStmt) and expr_has_pointer_feature(stmt.expr):
+                return True
+            if isinstance(stmt, PrintStmt) and expr_has_pointer_feature(stmt.expr):
+                return True
+            if isinstance(stmt, ReturnStmt) and expr_has_pointer_feature(stmt.expr):
+                return True
+            if isinstance(stmt, CallStmt) and any(expr_has_pointer_feature(arg) for arg in stmt.args):
+                return True
+            if isinstance(stmt, IfStmt):
+                for branch in stmt.branches:
+                    if expr_has_pointer_feature(branch.condition or "") or walk(branch.body):
+                        return True
+            if isinstance(stmt, WhileStmt) and (expr_has_pointer_feature(stmt.condition) or walk(stmt.body)):
+                return True
+            if isinstance(stmt, ForStmt) and (expr_has_pointer_feature(stmt.iterable) or walk(stmt.body)):
+                return True
+            if isinstance(stmt, ClassDef):
+                for method in stmt.methods:
+                    if walk(method.body):
+                        return True
+        return False
+
+    return walk(program.body)
+
+
+def _contains_class_features(program: Program) -> bool:
+    def expr_has_new(expr: str) -> bool:
+        return parse_new_expr(expr) is not None
+
+    def walk(body: list[Statement]) -> bool:
+        for stmt in body:
+            if isinstance(stmt, ClassDef):
+                return True
+            if isinstance(stmt, SetAttrStmt):
+                return True
+            if isinstance(stmt, AssignStmt) and expr_has_new(stmt.expr):
+                return True
+            if isinstance(stmt, SetIndexStmt) and expr_has_new(stmt.expr):
+                return True
+            if isinstance(stmt, AddStmt) and expr_has_new(stmt.expr):
+                return True
+            if isinstance(stmt, AppendStmt) and expr_has_new(stmt.expr):
+                return True
+            if isinstance(stmt, PrintStmt) and expr_has_new(stmt.expr):
+                return True
+            if isinstance(stmt, ReturnStmt) and expr_has_new(stmt.expr):
+                return True
+            if isinstance(stmt, CallStmt):
+                if "." in stmt.name:
+                    return True
+                if any(expr_has_new(arg) for arg in stmt.args):
+                    return True
+            if isinstance(stmt, IfStmt):
+                for branch in stmt.branches:
+                    if expr_has_new(branch.condition or "") or walk(branch.body):
+                        return True
+            if isinstance(stmt, WhileStmt) and (expr_has_new(stmt.condition) or walk(stmt.body)):
+                return True
+            if isinstance(stmt, ForStmt) and (expr_has_new(stmt.iterable) or walk(stmt.body)):
+                return True
+        return False
+
+    return walk(program.body)
+
+
+def _analyze_program_features(program: Program) -> dict[str, bool]:
+    features = {
+        "needs_join": False,
+        "needs_concat": False,
+        "needs_len": False,
+        "needs_pointer": False,
+        "needs_mem": False,
+        "needs_range": False,
+    }
+
+    def check_expr(expr: str, *, detect_concat: bool = True) -> None:
+        expr_upper = expr.upper()
+        if "LENGTH OF" in expr_upper:
+            features["needs_len"] = True
+        if "RANGE" in expr_upper:
+            features["needs_range"] = True
+        if "ADDRESS OF" in expr_upper or "DEREF" in expr_upper:
+            features["needs_pointer"] = True
+
+        if parse_length_expr(expr) is not None:
+            features["needs_len"] = True
+        if parse_range_expr(expr) is not None:
+            features["needs_range"] = True
+        if parse_address_of_expr(expr) is not None or parse_deref_expr(expr) is not None:
+            features["needs_pointer"] = True
+        if re.search(r"\bMEM_(?:NEW|GET|SET|LEN)\b", expr, flags=re.IGNORECASE):
+            features["needs_mem"] = True
+
+        if detect_concat:
+            expr_norm = normalize_condition(replace_call_syntax(replace_new_syntax(expr, lambda e: e), lambda e: e), "python")
+            parts = split_top_level(expr_norm, "+")
+            if len(parts) > 1 and any(part.strip().startswith(('"', "'")) for part in parts):
+                features["needs_concat"] = True
+
+    def walk(body: list[Statement]) -> None:
+        for stmt in body:
+            if isinstance(stmt, FunctionDef):
+                walk(stmt.body)
+            if isinstance(stmt, AssignStmt):
+                check_expr(stmt.expr)
+            elif isinstance(stmt, SetDerefStmt):
+                features["needs_pointer"] = True
+                check_expr(stmt.pointer_expr)
+                check_expr(stmt.expr)
+            elif isinstance(stmt, SetAttrStmt):
+                check_expr(stmt.expr)
+            elif isinstance(stmt, SetIndexStmt):
+                check_expr(stmt.index)
+                check_expr(stmt.expr)
+            elif isinstance(stmt, AddStmt):
+                check_expr(stmt.expr)
+            elif isinstance(stmt, AppendStmt):
+                check_expr(stmt.expr)
+            elif isinstance(stmt, PrintStmt):
+                features["needs_join"] = True
+                check_expr(stmt.expr, detect_concat=False)
+            elif isinstance(stmt, ReturnStmt):
+                check_expr(stmt.expr)
+            elif isinstance(stmt, CallStmt):
+                if stmt.name in {"MEM_NEW", "MEM_GET", "MEM_SET", "MEM_LEN"}:
+                    features["needs_mem"] = True
+                for arg in stmt.args:
+                    check_expr(arg)
+            elif isinstance(stmt, IfStmt):
+                for branch in stmt.branches:
+                    if branch.condition:
+                        check_expr(branch.condition)
+                    walk(branch.body)
+            elif isinstance(stmt, WhileStmt):
+                check_expr(stmt.condition)
+                walk(stmt.body)
+            elif isinstance(stmt, ForStmt):
+                check_expr(stmt.iterable)
+                walk(stmt.body)
+            elif isinstance(stmt, ClassDef):
+                for method in stmt.methods:
+                    walk(method.body)
+
+    walk(program.body)
+    return features
+
+
+def _build_reserved_identifier_map(program: Program, reserved_keywords: set[str]) -> dict[str, str]:
+    mapping: dict[str, str] = {}
+    taken: set[str] = set()
+
+    def reserve(name: str) -> None:
+        taken.add(name)
+        taken.add(name.lower())
+
+    for stmt in program.body:
+        if isinstance(stmt, FunctionDef):
+            reserve(stmt.name)
+        elif isinstance(stmt, ClassDef):
+            reserve(stmt.name)
+
+    for stmt in program.body:
+        if isinstance(stmt, FunctionDef):
+            original = stmt.name
+            if original.lower() in reserved_keywords:
+                candidate = f"_babel_{original}"
+                suffix = 1
+                while candidate in taken or candidate.lower() in reserved_keywords:
+                    candidate = f"_babel_{original}_{suffix}"
+                    suffix += 1
+                mapping[original] = candidate
+                reserve(candidate)
+        elif isinstance(stmt, ClassDef):
+            original = stmt.name
+            if original.lower() in reserved_keywords:
+                candidate = f"Babel{original}"
+                suffix = 1
+                while candidate in taken or candidate.lower() in reserved_keywords:
+                    candidate = f"Babel{original}{suffix}"
+                    suffix += 1
+                mapping[original] = candidate
+                reserve(candidate)
+
+    return mapping
+
+
+def _apply_identifier_map_to_calls(expr: str, name_map: dict[str, str]) -> str:
+    if not name_map:
+        return expr
+    for original, mapped in name_map.items():
+        expr = re.sub(rf"\b{re.escape(original)}\s*\(", f"{mapped}(", expr)
+    return expr
+
+
+def _resolve_babel_module_path(spec: str) -> Path:
+    cleaned = spec.strip()
+    if (cleaned.startswith('"') and cleaned.endswith('"')) or (cleaned.startswith("'") and cleaned.endswith("'")):
+        cleaned = cleaned[1:-1]
+    else:
+        cleaned = cleaned.replace(".", os.sep)
+    candidate = Path(cleaned)
+    if candidate.suffix.lower() != ".bbl":
+        candidate = candidate.with_suffix(".bbl")
+    return candidate if candidate.is_absolute() else (Path.cwd() / candidate)
+
+
+def _check_expression_syntax(program: Program) -> list[str]:
+    """Report malformed expressions (with line numbers) before anything runs."""
+    problems: list[str] = []
+
+    def check(line: int, text: Any) -> None:
+        if isinstance(text, str) and text.strip():
+            try:
+                parse_expression(text)
+            except ExprError as exc:
+                problems.append(f"Line {line}: `{text}` is not valid: {exc}")
+
+    def walk_body(body: list[Statement]) -> None:
+        for stmt in body:
+            for name in ("expr", "condition", "iterable", "index", "pointer_expr"):
+                check(stmt.line, getattr(stmt, name, None))
+            for arg in getattr(stmt, "args", None) or []:
+                check(stmt.line, arg)
+            for branch in getattr(stmt, "branches", None) or []:
+                check(stmt.line, branch.condition)
+                walk_body(branch.body)
+            for name in ("body", "methods"):
+                inner = getattr(stmt, name, None)
+                if isinstance(inner, list):
+                    walk_body(inner)
+
+    walk_body(program.body)
+    return problems
+
+
+class BabelSemanticValidator:
+    def __init__(self, program: Program):
+        self.program = program
+        self._functions: dict[str, FunctionDef] = {
+            stmt.name: stmt for stmt in program.body if isinstance(stmt, FunctionDef)
+        }
+        self._classes: dict[str, ClassDef] = {
+            stmt.name: stmt for stmt in program.body if isinstance(stmt, ClassDef)
+        }
+        self.type_context = TypeContext()
+        self._build_type_context()
+
+    def _build_type_context(self) -> None:
+        """Build type context from function definitions"""
+        for func in self.program.body:
+            if isinstance(func, FunctionDef):
+                param_types = [TypeSystem.parse_type_string(ptype) for _, ptype in func.params]
+                return_type = TypeSystem.parse_type_string(func.return_type)
+                self.type_context.set_function(func.name, param_types, return_type)
+            elif isinstance(func, ClassDef):
+                for method in func.methods:
+                    method_name = f"{func.name}.{method.name}"
+                    param_types = [TypeSystem.parse_type_string(ptype) for _, ptype in method.params]
+                    return_type = TypeSystem.parse_type_string(method.return_type)
+                    self.type_context.set_function(method_name, param_types, return_type)
+
+    def validate(self) -> list[str]:
+        errors: list[str] = []
+
+        def check_call(line: int, name: str, arg_count: int) -> None:
+            if name in {"MEM_NEW", "MEM_GET", "MEM_SET", "MEM_LEN"}:
+                expected = {"MEM_NEW": 1, "MEM_GET": 2, "MEM_SET": 3, "MEM_LEN": 1}[name]
+                if arg_count != expected:
+                    errors.append(
+                        f"Line {line}: function `{name}` expects {expected} argument(s), got {arg_count}"
+                    )
+                return
+            if "." in name:
+                # Instance/class method dispatch is resolved at runtime/generation.
+                return
+            fn = self._functions.get(name)
+            if fn is None:
+                errors.append(f"Line {line}: unknown function `{name}`")
+                return
+            expected = len(fn.params)
+            if arg_count != expected:
+                errors.append(
+                    f"Line {line}: function `{name}` expects {expected} argument(s), got {arg_count}"
+                )
+
+        def check_expr(line: int, expr: str) -> None:
+            new_construct = parse_new_expr(expr)
+            if new_construct is not None:
+                class_name, args = new_construct
+                if class_name not in self._classes:
+                    errors.append(f"Line {line}: unknown class `{class_name}`")
+                for arg in args:
+                    check_expr(line, arg)
+            for call_name, arg_count in _find_call_invocations(expr):
+                check_call(line, call_name, arg_count)
+
+        def walk(body: list[Statement], local_context: Optional[TypeContext] = None) -> None:
+            ctx = local_context or self.type_context
+            for stmt in body:
+                if isinstance(stmt, AssignStmt):
+                    # Track variable type
+                    if stmt.var_type:
+                        var_type = TypeSystem.parse_type_string(stmt.var_type)
+                    else:
+                        var_type = TypeSystem.infer_type(stmt.expr)
+                    ctx.set_variable(stmt.name, var_type)
+                    check_expr(stmt.line, stmt.expr)
+                elif isinstance(stmt, SetDerefStmt):
+                    check_expr(stmt.line, stmt.pointer_expr)
+                    check_expr(stmt.line, stmt.expr)
+                elif isinstance(stmt, SetAttrStmt):
+                    check_expr(stmt.line, stmt.expr)
+                elif isinstance(stmt, SetIndexStmt):
+                    check_expr(stmt.line, stmt.index)
+                    check_expr(stmt.line, stmt.expr)
+                elif isinstance(stmt, AddStmt):
+                    check_expr(stmt.line, stmt.expr)
+                elif isinstance(stmt, AppendStmt):
+                    check_expr(stmt.line, stmt.expr)
+                elif isinstance(stmt, PrintStmt):
+                    check_expr(stmt.line, stmt.expr)
+                elif isinstance(stmt, ReturnStmt):
+                    check_expr(stmt.line, stmt.expr)
+                elif isinstance(stmt, CallStmt):
+                    check_call(stmt.line, stmt.name, len(stmt.args))
+                    for arg in stmt.args:
+                        check_expr(stmt.line, arg)
+                elif isinstance(stmt, IfStmt):
+                    for branch in stmt.branches:
+                        if branch.condition:
+                            check_expr(stmt.line, branch.condition)
+                        walk(branch.body, ctx)
+                elif isinstance(stmt, WhileStmt):
+                    check_expr(stmt.line, stmt.condition)
+                    walk(stmt.body, ctx)
+                elif isinstance(stmt, ForStmt):
+                    check_expr(stmt.line, stmt.iterable)
+                    walk(stmt.body, ctx)
+                elif isinstance(stmt, ClassDef):
+                    for method in stmt.methods:
+                        method_ctx = TypeContext()
+                        method_ctx.functions = dict(ctx.functions)
+                        method_ctx.variables = dict(ctx.variables)
+                        for pname, ptype in method.params:
+                            method_ctx.set_variable(pname, TypeSystem.parse_type_string(ptype))
+                        walk(method.body, method_ctx)
+
+        walk(self.program.body)
+        return errors
+
+
+def _find_call_invocations(expr: str) -> list[tuple[str, int]]:
+    pattern = re.compile(r"\bCALL\s+([A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*)\s+WITH\s+", re.IGNORECASE)
+    calls: list[tuple[str, int]] = []
+    start_search = 0
+    while True:
+        match = pattern.search(expr, start_search)
+        if not match:
+            return calls
+        args_start = match.end()
+        args_end = _find_call_arg_end(expr, args_start)
+        args_text = expr[args_start:args_end].strip()
+        args = split_call_args(args_text) if args_text else []
+        calls.append((match.group(1), len(args)))
+        start_search = args_end
+
+
+def _raise_if_semantic_errors(program: Program, validator: Optional[BabelSemanticValidator] = None) -> None:
+    if validator is None:
+        validator = BabelSemanticValidator(program)
+    errors = validator.validate()
+    if errors:
+        raise BabelError(errors[0])
+
+
+class BabelStrictAnalyzer:
+    _EXPR_KEYWORDS = {
+        "TRUE",
+        "FALSE",
+        "AND",
+        "OR",
+        "NOT",
+        "CALL",
+        "WITH",
+        "RANGE",
+        "TO",
+        "STEP",
+        "LENGTH",
+        "OF",
+        "ADDRESS",
+        "DEREF",
+        "NEW",
+    }
+
+    _BUILTINS = {
+        "len", "range", "abs", "min", "max", "sum", "sorted", "str", "int", "float", "bool",
+        "MEM_NEW", "MEM_GET", "MEM_SET", "MEM_LEN"
+    }
+
+    def __init__(self, program: Program):
+        self.program = program
+        self.functions: dict[str, FunctionDef] = {
+            stmt.name: stmt for stmt in program.body if isinstance(stmt, FunctionDef)
+        }
+        self.classes: set[str] = {
+            stmt.name for stmt in program.body if isinstance(stmt, ClassDef)
+        }
+        self.diagnostics: list[str] = []
+
+    def validate(self) -> list[str]:
+        top_level = [stmt for stmt in self.program.body if not isinstance(stmt, FunctionDef)]
+        self._walk_block(top_level, declared=set())
+        global_names = self._assigned_names(top_level)
+        for fn in self.functions.values():
+            params = {name for name, _ in fn.params}
+            self._warn_global_writes(fn.body, global_names, set(params))
+            self._walk_block(fn.body, declared=params | global_names)
+        return self.diagnostics
+
+    def _assigned_names(self, body: list[Statement]) -> set[str]:
+        names: set[str] = set()
+        for stmt in body:
+            if isinstance(stmt, AssignStmt):
+                names.add(stmt.name)
+            elif isinstance(stmt, ImportStmt):
+                names.add(stmt.alias or stmt.module.split(".")[-1])
+            elif isinstance(stmt, ForStmt):
+                names.add(stmt.var)
+                names |= self._assigned_names(stmt.body)
+            elif isinstance(stmt, WhileStmt):
+                names |= self._assigned_names(stmt.body)
+            elif isinstance(stmt, IfStmt):
+                for branch in stmt.branches:
+                    names |= self._assigned_names(branch.body)
+        return names
+
+    def _warn_global_writes(self, body: list[Statement], global_names: set[str], local: set[str]) -> None:
+        for stmt in body:
+            if isinstance(stmt, (AssignStmt, AddStmt)):
+                if stmt.name in global_names and stmt.name not in local:
+                    self.diagnostics.append(
+                        f"Line {stmt.line}: `{stmt.name}` is a global; changing it inside a function only changes "
+                        f"a separate copy. RETURN the new value and set it outside instead"
+                    )
+                local.add(stmt.name)
+            elif isinstance(stmt, ForStmt):
+                local.add(stmt.var)
+                self._warn_global_writes(stmt.body, global_names, local)
+            elif isinstance(stmt, WhileStmt):
+                self._warn_global_writes(stmt.body, global_names, local)
+            elif isinstance(stmt, IfStmt):
+                for branch in stmt.branches:
+                    self._warn_global_writes(branch.body, global_names, local)
+
+    def _walk_block(self, body: list[Statement], declared: set[str]) -> set[str]:
+        current = set(declared)
+        terminated = False
+        for stmt in body:
+            if terminated:
+                self.diagnostics.append(f"Line {stmt.line}: unreachable statement")
+                continue
+
+            if isinstance(stmt, AssignStmt):
+                self._check_expr(stmt.line, stmt.expr, current)
+                current.add(stmt.name)
+            elif isinstance(stmt, SetDerefStmt):
+                self._check_expr(stmt.line, stmt.pointer_expr, current)
+                self._check_expr(stmt.line, stmt.expr, current)
+            elif isinstance(stmt, SetAttrStmt):
+                self._check_expr(stmt.line, stmt.expr, current)
+            elif isinstance(stmt, SetIndexStmt):
+                base_name = stmt.name.split(".", 1)[0]
+                if base_name not in current:
+                    self.diagnostics.append(f"Line {stmt.line}: undefined variable `{stmt.name}`")
+                self._check_expr(stmt.line, stmt.index, current)
+                self._check_expr(stmt.line, stmt.expr, current)
+            elif isinstance(stmt, AddStmt):
+                if stmt.name not in current:
+                    self.diagnostics.append(f"Line {stmt.line}: undefined variable `{stmt.name}`")
+                self._check_expr(stmt.line, stmt.expr, current)
+            elif isinstance(stmt, AppendStmt):
+                if stmt.name not in current:
+                    self.diagnostics.append(f"Line {stmt.line}: undefined variable `{stmt.name}`")
+                self._check_expr(stmt.line, stmt.expr, current)
+            elif isinstance(stmt, PrintStmt):
+                self._check_expr(stmt.line, stmt.expr, current)
+            elif isinstance(stmt, ReturnStmt):
+                self._check_expr(stmt.line, stmt.expr, current)
+                terminated = True
+            elif isinstance(stmt, BreakStmt):
+                terminated = True
+            elif isinstance(stmt, ContinueStmt):
+                terminated = True
+            elif isinstance(stmt, CallStmt):
+                for arg in stmt.args:
+                    self._check_expr(stmt.line, arg, current)
+            elif isinstance(stmt, ImportStmt):
+                binding = stmt.alias or stmt.module.split(".")[-1]
+                current.add(binding)
+            elif isinstance(stmt, IfStmt):
+                branch_defined_sets: list[set[str]] = []
+                for branch in stmt.branches:
+                    if branch.condition:
+                        self._check_expr(stmt.line, branch.condition, current)
+                    branch_end = self._walk_block(branch.body, set(current))
+                    branch_defined_sets.append(branch_end)
+                if any(branch.condition is None for branch in stmt.branches):
+                    if branch_defined_sets:
+                        common = set.intersection(*branch_defined_sets)
+                        current |= common
+            elif isinstance(stmt, WhileStmt):
+                self._check_expr(stmt.line, stmt.condition, current)
+                self._walk_block(stmt.body, set(current))
+            elif isinstance(stmt, ForStmt):
+                self._check_expr(stmt.line, stmt.iterable, current)
+                loop_declared = set(current)
+                loop_declared.add(stmt.var)
+                self._walk_block(stmt.body, loop_declared)
+            elif isinstance(stmt, ClassDef):
+                for method in stmt.methods:
+                    method_declared = set(current)
+                    method_declared.update(name for name, _ in method.params)
+                    method_declared.add("this")
+                    if any(name == "self" for name, _ in method.params):
+                        method_declared.add("self")
+                    self._walk_block(method.body, method_declared)
+        return current
+
+    def _check_expr(self, line: int, expr: str, declared: set[str]) -> None:
+        for token in _extract_expr_identifiers(expr):
+            if token.upper() in self._EXPR_KEYWORDS:
+                continue
+            if token in self._BUILTINS:
+                continue
+            if token in self.functions:
+                continue
+            if token in self.classes:
+                continue
+            if token not in declared:
+                self.diagnostics.append(f"Line {line}: undefined variable `{token}`")
+
+
+def _extract_expr_identifiers(expr: str) -> list[str]:
+    masked: list[str] = []
+    in_string: Optional[str] = None
+    escaped = False
+    for ch in expr:
+        if escaped:
+            escaped = False
+            masked.append(" ")
+            continue
+        if ch == "\\":
+            escaped = True
+            masked.append(" ")
+            continue
+        if in_string:
+            if ch == in_string:
+                in_string = None
+            masked.append(" ")
+            continue
+        if ch in ("'", '"'):
+            in_string = ch
+            masked.append(" ")
+        else:
+            masked.append(ch)
+    text = "".join(masked)
+    tokens: list[str] = []
+    for match in re.finditer(r"\b[A-Za-z_]\w*\b", text):
+        start = match.start()
+        if start > 0 and text[start - 1] == ".":
+            continue
+        tokens.append(match.group(0))
+    return tokens
+
+
+_SAFE_EVAL_AST_NODES: tuple[type[ast.AST], ...] = (
+    ast.Expression,
+    ast.BinOp,
+    ast.UnaryOp,
+    ast.BoolOp,
+    ast.Compare,
+    ast.Call,
+    ast.Name,
+    ast.Load,
+    ast.Constant,
+    ast.Subscript,
+    ast.Slice,
+    ast.List,
+    ast.Tuple,
+    ast.Dict,
+    ast.Set,
+    ast.IfExp,
+    ast.Attribute,
+    ast.And,
+    ast.Or,
+    ast.Not,
+    ast.Eq,
+    ast.NotEq,
+    ast.Lt,
+    ast.LtE,
+    ast.Gt,
+    ast.GtE,
+    ast.In,
+    ast.NotIn,
+    ast.Is,
+    ast.IsNot,
+    ast.Add,
+    ast.Sub,
+    ast.Mult,
+    ast.Div,
+    ast.FloorDiv,
+    ast.Mod,
+    ast.Pow,
+    ast.USub,
+    ast.UAdd,
+)
+
+
+def _validate_safe_eval_expression(py_expr: str) -> None:
+    try:
+        parsed = ast.parse(py_expr, mode="eval")
+    except SyntaxError as exc:
+        raise BabelError(f"Could not parse expression `{py_expr}`: {exc}") from exc
+
+    for node in ast.walk(parsed):
+        if not isinstance(node, _SAFE_EVAL_AST_NODES):
+            raise BabelError(
+                f"Disallowed expression construct `{type(node).__name__}` in `{py_expr}`"
+            )
+        if isinstance(node, ast.Attribute) and node.attr.startswith("__"):
+            raise BabelError(f"Disallowed dunder attribute access in `{py_expr}`")
+        if isinstance(node, ast.Name) and node.id.startswith("__"):
+            raise BabelError(f"Disallowed dunder name `{node.id}` in `{py_expr}`")
+
+
+def _run_command(
+    command: list[str],
+    *,
+    cwd: Optional[str] = None,
+    timeout: Optional[int] = None,
+) -> subprocess.CompletedProcess[str]:
+    safe_command = [str(part) for part in command]
+    return subprocess.run(  # nosec B603 - command vectors are trusted and shell is never used
+        safe_command,
+        capture_output=True,
+        text=True,
+        timeout=timeout,
+        cwd=cwd,
+        check=False,
+    )
+
+
+def _compile_native_source(commands: list[list[str]], exe: str, lang_name: str) -> bool:
+    for command in commands:
+        source_dir = str(Path(command[1]).resolve().parent) if len(command) > 1 else None
+        compile_proc = _run_command(command, cwd=source_dir)
+        if compile_proc.returncode == 0 or Path(exe).exists():
+            if compile_proc.returncode != 0:
+                print(f"{Path(command[0]).name} returned non-zero but executable exists; continuing.")
+            return True
+
+        output = compile_proc.stderr.strip() or compile_proc.stdout.strip()
+        if output:
+            print(f"{Path(command[0]).name} compilation failed:")
+            print(output)
+        else:
+            # Retry with verbose mode to surface toolchain/environment errors.
+            verbose_cmd = command + ["-v"]
+            verbose_proc = _run_command(verbose_cmd, cwd=source_dir)
+            verbose_output = verbose_proc.stderr.strip() or verbose_proc.stdout.strip()
+            if verbose_output:
+                print(f"{Path(command[0]).name} compilation failed (verbose):")
+                print(verbose_output)
+            else:
+                print(
+                    f"{Path(command[0]).name} failed without diagnostics (exit={compile_proc.returncode}). "
+                    f"{lang_name} code was generated, but execution was skipped."
+                )
+    return False
+
+
 def run_output_file_line_by_line(output_file: str, lang: str) -> int:
     print(f"Running {output_file} for language: {lang}")
+    source_path = Path(output_file).resolve()
+    source_dir = str(source_path.parent)
     if lang == "python" or output_file.endswith(".py"):
-        cmd = [sys.executable, output_file]
-        cwd = None
+        cmd = [sys.executable, str(source_path)]
+        cwd = source_dir
     elif lang == "js" or output_file.endswith(".js"):
         node = shutil.which("node")
         if not node:
             print("Node.js not found. JavaScript execution skipped.")
-            return 0
-        cmd = [node, output_file]
-        cwd = None
+            return 2
+        cmd = [node, str(source_path)]
+        cwd = source_dir
     elif lang == "ts" or output_file.endswith(".ts"):
-        if not shutil.which("node") or not shutil.which("tsc"):
+        node = shutil.which("node")
+        tsc = shutil.which("tsc")
+        if not node or not tsc:
             print("node/tsc not found. TypeScript execution skipped.")
-            return 0
-        compile_proc = subprocess.run(
-            ["cmd", "/c", "tsc", output_file, "--target", "ES2018", "--module", "commonjs"],
-            capture_output=True,
-            text=True,
-        )
+            return 2
+        compile_proc = _run_command([tsc, str(source_path), "--target", "ES2018", "--module", "commonjs"], cwd=source_dir)
         if compile_proc.returncode != 0:
             print("TypeScript compilation failed:")
             print(compile_proc.stderr.strip() or compile_proc.stdout.strip())
             return compile_proc.returncode
-        cmd = [shutil.which("node"), str(Path(output_file).with_suffix(".js"))]
-        cwd = None
+        cmd = [node, str(source_path.with_suffix(".js"))]
+        cwd = source_dir
     elif lang == "java" or output_file.endswith(".java"):
-        if not shutil.which("javac") or not shutil.which("java"):
+        javac = shutil.which("javac")
+        java = shutil.which("java")
+        if not javac or not java:
             print("javac/java not found. Java execution skipped.")
-            return 0
-        compile_proc = subprocess.run(["javac", output_file], capture_output=True, text=True)
+            return 2
+        compile_proc = _run_command([javac, str(source_path)], cwd=source_dir)
         if compile_proc.returncode != 0:
             print("Java compilation failed:")
             print(compile_proc.stderr.strip())
             return compile_proc.returncode
-        class_name = Path(output_file).stem
-        cmd = ["java", class_name]
-        cwd = str(Path(output_file).resolve().parent)
+        class_name = source_path.stem
+        cmd = [java, class_name]
+        cwd = source_dir
     elif lang == "rust" or output_file.endswith(".rs"):
-        if not shutil.which("rustc"):
+        rustc = shutil.which("rustc")
+        if not rustc:
             print("rustc not found. Rust execution skipped.")
-            return 0
-        exe = str(Path(output_file).with_suffix(".exe"))
-        compile_proc = subprocess.run(["rustc", output_file, "-o", exe], capture_output=True, text=True)
+            return 2
+        exe = str(source_path.with_name(f"{source_path.stem}_rust.exe"))
+        compile_proc = _run_command([rustc, str(source_path), "-o", exe], cwd=source_dir)
         if compile_proc.returncode != 0:
             print("Rust compilation failed:")
             print(compile_proc.stderr.strip())
             return compile_proc.returncode
         cmd = [exe]
-        cwd = None
+        cwd = source_dir
     elif lang == "c" or output_file.endswith(".c"):
-        if not shutil.which("gcc"):
-            print("gcc not found. C execution skipped.")
-            return 0
-        exe = str(Path(output_file).with_suffix(".exe"))
-        compile_proc = subprocess.run(["gcc", output_file, "-std=c11", "-o", exe], capture_output=True, text=True)
-        if compile_proc.returncode != 0:
-            if not compile_proc.stderr.strip() and not compile_proc.stdout.strip():
-                print("gcc failed without diagnostics. C code was generated, but execution was skipped.")
-                return 0
-            print("C compilation failed:")
-            print(compile_proc.stderr.strip())
-            return compile_proc.returncode
+        exe = str(source_path.with_name(f"{source_path.stem}_c.exe"))
+        compile_commands = []
+        gcc = shutil.which("gcc")
+        clang = shutil.which("clang")
+        if gcc:
+            compile_commands.append([gcc, str(source_path), "-std=c11", "-O0", "-o", exe])
+            compile_commands.append([gcc, str(source_path), "-o", exe])
+        if clang:
+            compile_commands.append([clang, str(source_path), "-std=c11", "-O0", "-o", exe])
+            compile_commands.append([clang, str(source_path), "-o", exe])
+        if not compile_commands:
+            print("gcc or clang not found. C execution skipped.")
+            return 2
+        if not _compile_native_source(compile_commands, exe, "C"):
+            return 1
         cmd = [exe]
-        cwd = None
+        cwd = source_dir
     elif lang == "cpp" or output_file.endswith(".cpp"):
-        if not shutil.which("g++"):
-            print("g++ not found. C++ execution skipped.")
-            return 0
-        exe = str(Path(output_file).with_suffix(".exe"))
-        compile_proc = subprocess.run(["g++", output_file, "-std=c++17", "-o", exe], capture_output=True, text=True)
-        if compile_proc.returncode != 0:
-            if not compile_proc.stderr.strip() and not compile_proc.stdout.strip():
-                print("g++ failed without diagnostics. C++ code was generated, but execution was skipped.")
-                return 0
-            print("C++ compilation failed:")
-            print(compile_proc.stderr.strip())
-            return compile_proc.returncode
+        exe = str(source_path.with_name(f"{source_path.stem}_cpp.exe"))
+        compile_commands = []
+        gpp = shutil.which("g++")
+        clangpp = shutil.which("clang++")
+        if gpp:
+            compile_commands.append([gpp, str(source_path), "-std=c++17", "-O0", "-o", exe])
+            compile_commands.append([gpp, str(source_path), "-o", exe])
+        if clangpp:
+            compile_commands.append([clangpp, str(source_path), "-std=c++17", "-O0", "-o", exe])
+            compile_commands.append([clangpp, str(source_path), "-o", exe])
+        if not compile_commands:
+            print("g++ or clang++ not found. C++ execution skipped.")
+            return 2
+        if not _compile_native_source(compile_commands, exe, "C++"):
+            return 1
         cmd = [exe]
-        cwd = None
+        cwd = source_dir
     else:
         print("Execution not implemented for this language.")
-        return 0
+        return 2
 
-    result = subprocess.run(cmd, capture_output=True, text=True, timeout=10, cwd=cwd)
+    result = _run_command(cmd, timeout=10, cwd=cwd)
     print("Output:")
     if result.stdout.strip():
         print(result.stdout.strip())
@@ -1693,11 +2685,14 @@ def output_path_for(target_lang: TargetLang) -> str:
 def main() -> None:
     if len(sys.argv) < 3:
         print("Usage: python babel_interpreter.py <input.bbl> <language|run>")
+        print("Optional flags: --strict (for check), --full-runtime-helpers")
         print(f"Supported languages: {', '.join(RulesFactory.get_supported_languages())}")
         sys.exit(1)
 
     input_file = sys.argv[1]
     mode = sys.argv[2].lower()
+    flags = {arg.lower() for arg in sys.argv[3:]}
+    full_runtime_helpers = "--full-runtime-helpers" in flags
     code = Path(input_file).read_text(encoding="utf-8")
 
     try:
@@ -1707,7 +2702,8 @@ def main() -> None:
             return
 
         if mode == "check":
-            diagnostics = BabelInterpreter().check(code)
+            strict = "--strict" in flags
+            diagnostics = BabelInterpreter().check(code, strict=strict)
             if diagnostics:
                 for diagnostic in diagnostics:
                     print(diagnostic, file=sys.stderr)
@@ -1717,7 +2713,7 @@ def main() -> None:
 
         target_lang = TargetLang(mode)
         output_file = output_path_for(target_lang)
-        interpreter = BabelInterpreter(target_lang)
+        interpreter = BabelInterpreter(target_lang, emit_all_helpers=full_runtime_helpers)
         interpreter.compile(code, output_file)
         print(f"Compiled to {output_file}")
         sys.exit(run_output_file_line_by_line(output_file, mode))

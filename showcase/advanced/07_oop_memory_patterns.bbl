@@ -1,0 +1,39 @@
+COMMENT Advanced 07: classes + reusable methods + memory primitives
+
+CLASS RollingBuffer
+    DEFINE init(self, size: int) -> void
+        SET self.size TO size
+        SET self.data TO CALL MEM_NEW WITH size
+        SET self.head TO 0
+    END FUNCTION
+
+    DEFINE push(self, value: int) -> int
+        CALL MEM_SET WITH self.data AND self.head AND value
+        SET self.head TO self.head + 1
+        IF self.head >= self.size
+            SET self.head TO 0
+        END IF
+        RETURN value
+    END FUNCTION
+
+    DEFINE at(self, idx: int) -> int
+        RETURN CALL MEM_GET WITH self.data AND idx
+    END FUNCTION
+
+    DEFINE length(self) -> int
+        RETURN CALL MEM_LEN WITH self.data
+    END FUNCTION
+END CLASS
+
+SET buf TO NEW RollingBuffer WITH 4
+CALL buf.push WITH 11
+CALL buf.push WITH 22
+CALL buf.push WITH 33
+CALL buf.push WITH 44
+CALL buf.push WITH 99
+
+PRINT "len=" + CALL buf.length
+PRINT "slot0=" + CALL buf.at WITH 0
+PRINT "slot1=" + CALL buf.at WITH 1
+PRINT "slot2=" + CALL buf.at WITH 2
+PRINT "slot3=" + CALL buf.at WITH 3

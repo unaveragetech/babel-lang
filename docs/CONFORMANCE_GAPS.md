@@ -1,0 +1,72 @@
+# Babel conformance gaps
+
+50 cases x 7 targets.
+
+| case | python | js | ts | java | rust | c | cpp |
+|---|---|---|---|---|---|---|---|
+| 01_print_literals | ok | ok | ok | ok | ok | ok | ok |
+| 02_arithmetic | ok | ok | ok | ok | ok | ok | ok |
+| 03_division | ok | ok | ok | ok | ok | ok | ok |
+| 04_strings | ok | ok | ok | ok | ok | ok | ok |
+| 05_print_sum | ok | ok | ok | ok | ok | ok | ok |
+| 06_if_chain | ok | ok | ok | ok | ok | ok | ok |
+| 07_logic | ok | ok | ok | ok | ok | ok | ok |
+| 08_bool_values | ok | ok | ok | ok | ok | ok | ok |
+| 09_while | ok | ok | ok | ok | ok | ok | ok |
+| 10_for_range | ok | ok | ok | ok | ok | ok | ok |
+| 11_for_each | ok | ok | ok | ok | ok | ok | ok |
+| 12_break_continue | ok | ok | ok | ok | ok | ok | ok |
+| 13_nested_loops | ok | ok | ok | ok | ok | ok | ok |
+| 14_lists | ok | ok | ok | ok | ok | ok | ok |
+| 15_list_sum_loop | ok | ok | ok | ok | ok | ok | ok |
+| 16_functions | ok | ok | ok | ok | ok | ok | ok |
+| 17_recursion | ok | ok | ok | ok | ok | ok | ok |
+| 18_void_functions | ok | ok | ok | ok | ok | ok | ok |
+| 19_globals_read | ok | ok | ok | ok | ok | ok | ok |
+| 20_class_basic | ok | ok | ok | ok | ok | ok | ok |
+| 21_class_instances | ok | ok | ok | ok | ok | ok | ok |
+| 22_class_strings | ok | ok | ok | ok | ok | ok | ok |
+| 23_typed_set | ok | ok | ok | ok | ok | ok | ok |
+| 24_float_math | ok | ok | ok | ok | ok | ok | ok |
+| 25_string_compare | ok | ok | ok | ok | ok | ok | ok |
+| 26_comments | ok | ok | ok | ok | ok | ok | ok |
+| 27_mem_helpers | ok | ok | ok | ok | ok | ok | ok |
+| 28_string_lists | ok | ok | ok | ok | ok | ok | ok |
+| 29_modulo_negative | ok | ok | ok | ok | ok | ok | ok |
+| 30_while_break | ok | ok | ok | ok | ok | ok | ok |
+| 31_return_string | ok | ok | ok | ok | ok | ok | ok |
+| 32_return_bool | ok | ok | ok | ok | ok | ok | ok |
+| 33_return_float | ok | ok | ok | ok | ok | ok | ok |
+| 34_list_param | ok | ok | ok | ok | ok | ok | ok |
+| 35_gcd | ok | ok | ok | ok | ok | ok | ok |
+| 36_loop_concat | ok | ok | ok | ok | ok | ok | ok |
+| 37_nested_calls_in_print | ok | ok | ok | ok | ok | ok | ok |
+| 38_empty_list_append | ok | ok | ok | ok | ok | ok | ok |
+| 39_python_only_import | ok | . | . | . | . | . | . |
+| 40_python_only_pointer | ok | . | . | . | . | . | . |
+| 41_python_only_slices_dicts | ok | . | . | . | . | . | . |
+| 42_list_param_mutation | ok | ok | ok | ok | ok | ok | ok |
+| 43_object_sharing | ok | ok | ok | ok | ok | ok | ok |
+| 44_nested_lists | ok | ok | ok | ok | ok | ok | ok |
+| 45_list_of_objects | ok | ok | ok | ok | ok | ok | ok |
+| 46_method_reads_global | ok | ok | ok | ok | ok | ok | ok |
+| 47_ctor_reads_global | ok | ok | ok | ok | ok | ok | ok |
+| 48_object_param_mutation | ok | ok | ok | ok | ok | ok | ok |
+| 49_class_list_field | ok | ok | ok | ok | ok | ok | ok |
+| 50_build_and_return_list | ok | ok | ok | ok | ok | ok | ok |
+
+## Failures by target
+
+### python (0)
+
+### js (0)
+
+### ts (0)
+
+### java (0)
+
+### rust (0)
+
+### c (0)
+
+### cpp (0)

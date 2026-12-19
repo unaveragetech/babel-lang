@@ -1,0 +1,10 @@
+COMMENT Test with type annotations
+
+SET x: int TO 5
+SET message: string TO "Hello"
+
+DEFINE test_func(a: int) -> int
+    RETURN a * 2
+END FUNCTION
+
+PRINT CALL test_func WITH 10

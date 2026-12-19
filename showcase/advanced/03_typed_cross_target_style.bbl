@@ -1,0 +1,19 @@
+COMMENT Advanced 03: typed style that is friendly to cross-target compilation
+DEFINE classify_temperature(t: float) -> string
+    IF t < 20
+        RETURN "cold"
+    ELSE IF t < 28
+        RETURN "warm"
+    ELSE
+        RETURN "hot"
+    END IF
+END FUNCTION
+
+SET readings: array[float] TO [18.5, 21.0, 29.3]
+SET i TO 0
+SET count TO LENGTH OF readings
+WHILE i < count
+    SET current: float TO readings[i]
+    PRINT "reading " + i + " => " + CALL classify_temperature WITH current
+    ADD 1 TO i
+END WHILE

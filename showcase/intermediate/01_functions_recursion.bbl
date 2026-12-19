@@ -1,0 +1,11 @@
+COMMENT Intermediate 01: functions + recursion
+DEFINE fibonacci(n: int) -> int
+    IF n <= 1
+        RETURN n
+    ELSE
+        RETURN CALL fibonacci WITH n - 1 + CALL fibonacci WITH n - 2
+    END IF
+END FUNCTION
+
+SET n TO 7
+PRINT "fibonacci(" + n + ") = " + CALL fibonacci WITH n

@@ -1,0 +1,9 @@
+limit = 10
+function over(n: int) -> bool
+    return n > limit
+if over(11)
+    print "over"
+if over(3)
+    print "bad"
+else
+    print "under"

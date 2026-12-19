@@ -1,0 +1,8 @@
+function even(n: int) -> bool
+    return n % 2 = 0
+if even(4)
+    print "even"
+if even(5)
+    print "bad"
+else
+    print "odd"

@@ -1,0 +1,7 @@
+xs = [10, 20, 30]
+print xs[0]
+xs[1] = 99
+print xs[1]
+append 40 to xs
+print LENGTH OF xs
+print xs

@@ -10,7 +10,7 @@
     <header class="topbar">
         <div>
             <h1>Babel IDE</h1>
-            <p>Write once in Babel, then compile and run as Python, JavaScript, or Java.</p>
+            <p>Write once, inspect every step, and ship across Python, JS, TS, Java, Rust, C, and C++.</p>
         </div>
         <div class="actions">
             <select id="target-lang" aria-label="Target language">
@@ -31,6 +31,11 @@
             <section>
                 <h2>Examples</h2>
                 <div id="example-list" class="example-list"></div>
+            </section>
+            <section>
+                <h2>Docs</h2>
+                <p class="sidebar-note">Browse repository docs directly inside the IDE.</p>
+                <div id="docs-list" class="docs-list"></div>
             </section>
             <section>
                 <h2>Language Map</h2>
@@ -55,7 +60,22 @@
                     <dd>Update an existing list item.</dd>
                     <dt>LENGTH OF list</dt>
                     <dd>Read how many items a list contains.</dd>
+                    <dt>CLASS / NEW</dt>
+                    <dd>Build reusable object-like components and instantiate them.</dd>
+                    <dt>CALL obj.method ...</dt>
+                    <dd>Invoke class methods with familiar dot-call syntax.</dd>
+                    <dt>MEM_NEW / MEM_GET / MEM_SET / MEM_LEN</dt>
+                    <dd>Portable memory-style helpers for buffer workflows across all targets.</dd>
                 </dl>
+            </section>
+            <section>
+                <h2>Workflow</h2>
+                <p class="sidebar-note">New in this build: full Sequence trace + visual Playground flow builder.</p>
+                <div class="workflow-actions">
+                    <button id="open-sequence-btn" type="button">Open Sequence</button>
+                    <button id="open-playground-btn" type="button">Open Playground</button>
+                    <button id="open-guide-btn" type="button">Open User Guide</button>
+                </div>
             </section>
         </aside>
 
@@ -72,7 +92,11 @@
                 <button class="tab active" data-tab="compiled">Compiled</button>
                 <button class="tab" data-tab="output">Output</button>
                 <button class="tab" data-tab="diagnostics">Diagnostics</button>
-                <button class="tab" data-tab="guide">Guide</button>
+                <button class="tab" data-tab="ai">AI Tutor</button>
+                <button class="tab" data-tab="sequence">Sequence</button>
+                <button class="tab" data-tab="playground">Playground</button>
+                <button class="tab" data-tab="docs">Docs</button>
+                <button class="tab" data-tab="notebook">Notebook</button>
             </div>
 
             <div id="compiled-tab" class="tab-panel active">
@@ -97,37 +121,121 @@
                     <span>Syntax and compiler feedback</span>
                 </div>
                 <pre id="diagnostics-output">No problems detected.</pre>
+                <div class="hint-box">
+                    <h3>Type Hints &amp; Doc Guidance</h3>
+                    <pre id="type-hints-output">Hints will appear after each run.</pre>
+                </div>
             </div>
 
-            <div id="guide-tab" class="tab-panel guide">
-                <h2>How Babel Works</h2>
-                <p>Babel reads human-first code, parses it into an internal tree, then emits equivalent target code. The same source can run through the built-in interpreter or compile to Python, JavaScript, and Java.</p>
+            <div id="ai-tab" class="tab-panel ai-tutor">
+                <div class="panel-header">
+                    <h2>Ask Babel AI Tutor</h2>
+                    <span>Docs-grounded help powered by Ollama + retrieval</span>
+                </div>
+                <div class="ai-controls">
+                    <textarea id="ai-question" spellcheck="false" placeholder="Ask anything about Babel (syntax, errors, features, portability, etc.)"></textarea>
+                    <div class="ai-actions">
+                        <button id="ask-ai-button" type="button">Ask Tutor</button>
+                        <span id="ai-meta">Ready</span>
+                    </div>
+                    <div id="ai-verification" class="ai-verification">Verification: waiting for response.</div>
+                </div>
+                <pre id="ai-answer">Ask a question to get docs-grounded guidance in real time.</pre>
+            </div>
 
-                <h3>Pipeline</h3>
-                <ol>
-                    <li>Normalize source lines and remove inline comments outside strings.</li>
-                    <li>Parse statements into a real AST: functions, branches, loops, calls, and expressions.</li>
-                    <li>Run directly with the Babel interpreter or generate target-language code.</li>
-                    <li>Execute the generated program with the selected runtime.</li>
-                </ol>
+            <div id="sequence-tab" class="tab-panel">
+                <div class="panel-header">
+                    <h2>Execution & Conversion Sequence</h2>
+                    <span>Step-by-step Babel pipeline for this run</span>
+                </div>
+                <pre id="sequence-output">Run code to see step-by-step conversion and execution details.</pre>
+            </div>
 
-                <h3>Current Core</h3>
-                <ul>
-                    <li>Variables, strings, numbers, booleans, arithmetic, and comparisons.</li>
-                    <li>Functions with typed parameters and return types.</li>
-                    <li>Recursive calls and standalone function calls.</li>
-                    <li>IF, ELSE IF, ELSE, WHILE, FOR, RANGE, BREAK, and CONTINUE.</li>
-                    <li>Lists with literals, indexing, indexed updates, append, and length.</li>
-                    <li>Compilation targets: Python, JavaScript, TypeScript, Java, Rust, C, and C++.</li>
-                </ul>
+            <div id="playground-tab" class="tab-panel playground">
+                <div class="panel-header">
+                    <h2>Babel Block Playground</h2>
+                    <span>Drag blocks, edit values, and connect mixed-language flows in series</span>
+                </div>
+                <div class="playground-note">
+                    Tip: Use Babel blocks for executable output. Non-Babel blocks are preserved as comments when sent to the editor.
+                </div>
+                <div class="playground-layout">
+                    <aside class="playground-palette" id="playground-palette"></aside>
+                    <section class="playground-canvas-wrap">
+                        <div class="playground-actions">
+                            <button id="playground-clear" type="button">Clear</button>
+                            <button id="playground-to-editor" type="button">Send to Editor</button>
+                        </div>
+                        <div id="playground-canvas" class="playground-canvas"></div>
+                        <pre id="playground-series" class="playground-series">Drag blocks here to build a series.</pre>
+                    </section>
+                </div>
+            </div>
 
-                <h3>Good Next Features</h3>
-                <ul>
-                    <li>Dictionaries/maps with cross-language type rules.</li>
-                    <li>Classes or records for structured data.</li>
-                    <li>Imports/modules so Babel programs can span files.</li>
-                    <li>Static diagnostics with line-specific error messages in the editor.</li>
-                </ul>
+            <div id="docs-tab" class="tab-panel">
+                <div class="panel-header">
+                    <h2>Documentation</h2>
+                    <span id="docs-title">Select a document from the left panel</span>
+                </div>
+                <pre id="docs-content">Pick a docs file to read it here.</pre>
+            </div>
+
+            <div id="notebook-tab" class="tab-panel notebook">
+                <div class="notebook-header">
+                    <h2>Babel Notebook</h2>
+                    <p>One place for learning tracks, language guide, and professional authoring workflow.</p>
+                </div>
+
+                <section class="notebook-cell">
+                    <h3>Cell 1 · Pipeline Overview</h3>
+                    <ol>
+                        <li>Write human-first Babel source in the editor.</li>
+                        <li>Run strict checks and review diagnostics.</li>
+                        <li>Inspect generated target code side-by-side.</li>
+                        <li>Review execution output and sequence trace.</li>
+                        <li>Iterate until semantics and generated code match intent.</li>
+                    </ol>
+                </section>
+
+                <section class="notebook-cell">
+                    <h3>Cell 2 · Core Language Checklist</h3>
+                    <ul>
+                        <li>Variables and expressions: <code>SET</code>, <code>PRINT</code>, arithmetic, comparisons</li>
+                        <li>Control flow: <code>IF/ELSE IF/ELSE</code>, <code>FOR</code>, <code>WHILE</code></li>
+                        <li>Functions: typed params, return values, <code>CALL ... WITH ...</code></li>
+                        <li>Collections: list literals, indexing, <code>APPEND</code>, <code>LENGTH OF</code></li>
+                    </ul>
+                </section>
+
+                <section class="notebook-cell">
+                    <h3>Cell 3 · Advanced Features</h3>
+                    <ul>
+                        <li><code>CLASS</code>, <code>NEW</code>, object method calls</li>
+                        <li>Portable memory helpers: <code>MEM_NEW</code>, <code>MEM_GET</code>, <code>MEM_SET</code>, <code>MEM_LEN</code></li>
+                        <li>Cross-target review mindset: verify generated language output, not only runtime output</li>
+                    </ul>
+                </section>
+
+                <section class="notebook-cell">
+                    <h3>Cell 4 · Professional Workflow</h3>
+                    <ol>
+                        <li>Start from a small typed function.</li>
+                        <li>Use Diagnostics + Type Hints before adding more logic.</li>
+                        <li>Use AI Tutor for docs-grounded clarification and review its Verification note.</li>
+                        <li>Validate behavior in at least one dynamic target and one static/native target.</li>
+                        <li>Always review the Sequence tab to inspect every pipeline step (strict checks, generation, run).</li>
+                    </ol>
+                </section>
+
+                <section class="notebook-cell">
+                    <h3>Cell 5 · What’s New</h3>
+                    <ul>
+                        <li>Sequence tab now shows full, non-truncated run details.</li>
+                        <li>Playground tab supports drag/drop blocks, reordering, inline editing, and series preview.</li>
+                        <li>Cross-target generation improvements for class/object flows and memory helpers.</li>
+                        <li>Reserved keyword-safe symbol generation in static/native targets.</li>
+                    </ul>
+                </section>
             </div>
         </section>
     </main>

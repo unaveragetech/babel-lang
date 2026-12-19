@@ -1,0 +1,8 @@
+grid = [[1, 2], [3, 4]]
+print grid[1][0]
+append [5, 6] to grid
+print LENGTH OF grid
+print grid
+row = grid[0]
+append 7 to row
+print grid[0]

@@ -1,0 +1,45 @@
+COMMENT Simple cross-language test
+COMMENT Tests basic features that should work in all languages
+
+DEFINE add(a: int, b: int) -> int
+    RETURN a + b
+END FUNCTION
+
+DEFINE greet(name: string) -> string
+    RETURN "Hello, " + name
+END FUNCTION
+
+COMMENT Test function calls
+SET result TO CALL add WITH 10 AND 20
+PRINT "10 + 20 = " + result
+
+SET greeting TO CALL greet WITH "World"
+PRINT greeting
+
+COMMENT Test arrays
+SET arr TO [10, 20, 30, 40, 50]
+PRINT "Array length: " + LENGTH OF arr
+
+COMMENT Test loops
+SET sum TO 0
+FOR i IN arr
+    SET sum TO sum + i
+END FOR
+PRINT "Sum of array: " + sum
+
+COMMENT Test conditionals
+SET x TO 15
+IF x > 10
+    PRINT "x is greater than 10"
+ELSE
+    PRINT "x is not greater than 10"
+END IF
+
+COMMENT Test while loop
+SET count TO 0
+WHILE count < 3
+    PRINT "Count: " + count
+    SET count TO count + 1
+END WHILE
+
+PRINT "All tests completed!"

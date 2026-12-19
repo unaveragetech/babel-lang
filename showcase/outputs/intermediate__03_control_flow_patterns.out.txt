@@ -1,0 +1,8 @@
+script: showcase\intermediate\03_control_flow_patterns.bbl
+returncode: 0
+
+--- STDOUT ---
+odd accumulation until break=16
+
+--- STDERR ---
+

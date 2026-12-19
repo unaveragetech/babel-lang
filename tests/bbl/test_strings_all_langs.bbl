@@ -1,0 +1,27 @@
+COMMENT Test string functions across languages
+COMMENT Tests string operations that should work in all languages
+
+COMMENT Define a greeting function that returns a value
+DEFINE make_message(prefix: string, count: int) -> string
+    SET msg TO prefix + " count is " + count
+    RETURN msg
+END FUNCTION
+
+COMMENT Test string concatenation
+SET hello TO "Hello"
+SET world TO "World"
+PRINT hello + " " + world
+
+COMMENT Test string with number
+SET msg1 TO "Value: " + 42
+PRINT msg1
+
+COMMENT Test function returning value
+SET result TO CALL make_message WITH "Total" AND 5
+PRINT result
+
+COMMENT Test array of numbers
+SET nums TO [1, 2, 3]
+PRINT "Numbers: " + LENGTH OF nums
+
+PRINT "String tests completed!"

@@ -1,0 +1,7 @@
+s = "Ada"
+print "Hi " + s
+print "n=" + 5
+print "a" + 1 + 2
+print "say \"hi\""
+t = s + "!"
+print t

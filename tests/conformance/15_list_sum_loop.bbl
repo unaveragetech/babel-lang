@@ -1,0 +1,5 @@
+xs = [4, 5, 6]
+total = 0
+for i in 0 to LENGTH OF xs - 1
+    total += xs[i]
+print total

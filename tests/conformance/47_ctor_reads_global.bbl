@@ -1,0 +1,11 @@
+start = 100
+CLASS Acct
+    DEFINE init(self, extra: int) -> void
+        SET self.total TO start + extra
+    END FUNCTION
+    DEFINE get(self) -> int
+        RETURN self.total
+    END FUNCTION
+END CLASS
+a = NEW Acct WITH 5
+print CALL a.get

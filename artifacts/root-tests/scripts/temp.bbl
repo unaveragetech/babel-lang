@@ -1,0 +1,3 @@
+﻿CLASS Counter
+NEW
+CALL c.inc

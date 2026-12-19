@@ -1,0 +1,581 @@
+"""Typed code generation for Babel.
+
+One shared walker (`Emitter`) turns the statements and the expression trees of a
+program into code; each target only says how its own language spells things.
+Types come from babel_typer, so nothing here guesses from text.
+
+Targets live in: babel_codegen.py (JavaScript, TypeScript), babel_codegen_c.py
+(Java, C++, C) and babel_codegen_rust.py (Rust).
+
+Every target prints the same way: true/false, whole numbers without `.0`,
+lists as [1, 2], and `%` takes the sign of the divisor.
+"""
+
+from __future__ import annotations
+
+import re
+from typing import Any
+
+from babel_typer import BOOL, FLOAT, INT, STRING, VOID, FuncInfo, Typer, TypeProblem, analyze, finalize, tree
+
+
+class CodegenError(Exception):
+    pass
+
+
+def is_list(t: Any) -> bool:
+    return isinstance(t, tuple) and t[0] == "list"
+
+
+def is_obj(t: Any) -> bool:
+    return isinstance(t, tuple) and t[0] == "obj"
+
+
+class Emitter:
+    ext = "txt"
+    reserved: set[str] = set()
+    self_name = "self"
+
+    def __init__(self, program: Any):
+        try:
+            self.ty: Typer = analyze(program)
+        except TypeProblem as exc:
+            raise CodegenError(str(exc)) from exc
+        self.program = program
+        self.scope: FuncInfo = self.ty.main
+        self.out: list[str] = []
+        self.level = 0
+
+    # -- output helpers -----------------------------------------------------
+    def w(self, text: str = "") -> None:
+        self.out.append(("    " * self.level + text) if text else "")
+
+    def name(self, ident: str) -> str:
+        return f"_babel_{ident}" if ident in self.reserved else ident
+
+    def tt(self, node: tuple) -> Any:
+        try:
+            return finalize(self.ty.type_of(node, self.scope))
+        except TypeProblem as exc:
+            raise CodegenError(str(exc)) from exc
+
+    def top_level(self) -> list[Any]:
+        return [s for s in self.program.body if type(s).__name__ not in ("FunctionDef", "ClassDef")]
+
+    def has_text(self, token: str) -> bool:
+        return any(token in line for line in self.out)
+
+    def gate(self, helpers: dict[str, list[str]], body: str) -> list[str]:
+        """The helper definitions (in declared order) that the program text actually uses."""
+        needed: list[str] = []
+        changed = True
+        while changed:
+            changed = False
+            for name in helpers:
+                if name in needed:
+                    continue
+                text = body + "\n" + "\n".join(line for n in needed for line in helpers[n])
+                if re.search(rf"(?<![\w]){re.escape(name)}(?![\w])", text):
+                    needed.append(name)
+                    changed = True
+        return [line for name in helpers if name in needed for line in helpers[name]]
+
+    # -- statements (shared) --------------------------------------------------
+    def block(self, body: list[Any]) -> None:
+        for stmt in body:
+            getattr(self, "s_" + type(stmt).__name__)(stmt)
+
+    def s_CommentStmt(self, s: Any) -> None:
+        self.w(self.comment(s.text))
+
+    def s_DocStmt(self, s: Any) -> None:
+        self.w(self.comment(s.text))
+
+    def comment(self, text: str) -> str:
+        return "// " + text.replace("\n", " ")
+
+    def s_BreakStmt(self, s: Any) -> None:
+        self.w("break;")
+
+    def s_ContinueStmt(self, s: Any) -> None:
+        self.w("continue;")
+
+    def s_ReturnStmt(self, s: Any) -> None:
+        if s.expr:
+            self.w(f"return {self.coerce(self.expr(tree(s.expr)), self.tt(tree(s.expr)), self.scope.ret)};")
+        else:
+            self.w("return;")
+
+    def s_IfStmt(self, s: Any) -> None:
+        for i, br in enumerate(s.branches):
+            if i == 0:
+                self.w(f"if ({self.cond(br.condition or 'true')}) {{")
+            elif br.condition is None:
+                self.w("} else {")
+            else:
+                self.w(f"}} else if ({self.cond(br.condition)}) {{")
+            self.level += 1
+            self.block(br.body)
+            self.level -= 1
+        self.w("}")
+
+    def s_WhileStmt(self, s: Any) -> None:
+        self.w(f"while ({self.cond(s.condition)}) {{")
+        self.level += 1
+        self.block(s.body)
+        self.level -= 1
+        self.w("}")
+
+    def cond(self, text: str) -> str:
+        return self.expr(tree(text))
+
+    def s_CallStmt(self, s: Any) -> None:
+        if "." in s.name:
+            target: tuple = ("name", s.name.split(".")[0])
+            for part in s.name.split(".")[1:]:
+                target = ("attr", target, part)
+        else:
+            target = ("name", s.name)
+        self.w(self.expr_stmt(("call", target, [tree(a) for a in s.args])) + ";")
+
+    def expr_stmt(self, node: tuple) -> str:
+        return self.expr(node)
+
+    def s_SetDerefStmt(self, s: Any) -> None:
+        raise CodegenError("pointers only work when running or compiling to Python")
+
+    def s_ImportStmt(self, s: Any) -> None:
+        raise CodegenError("IMPORT only works when running or compiling to Python")
+
+    # for loops: a literal step becomes a plain counting loop
+    def range_parts(self, node: tuple):
+        if node[0] != "range":
+            return None
+        step = node[3]
+        if step is None:
+            return node[1], node[2], 1
+        if step[0] == "num" and isinstance(step[1], int) and step[1] != 0:
+            return node[1], node[2], step[1]
+        if step[0] == "un" and step[1] == "-" and step[2][0] == "num" and isinstance(step[2][1], int) and step[2][1] != 0:
+            return node[1], node[2], -step[2][1]
+        return None
+
+    # -- expressions (shared dispatcher) -----------------------------------------
+    def expr(self, node: tuple) -> str:
+        return getattr(self, "x_" + node[0])(node)
+
+    def x_num(self, n: tuple) -> str:
+        return repr(n[1])
+
+    def x_bool(self, n: tuple) -> str:
+        return "true" if n[1] else "false"
+
+    def x_str(self, n: tuple) -> str:
+        return self.str_lit(n[1])
+
+    def str_lit(self, value: str) -> str:
+        out = ['"']
+        for ch in value:
+            if ch == "\\":
+                out.append("\\\\")
+            elif ch == '"':
+                out.append('\\"')
+            elif ch == "\n":
+                out.append("\\n")
+            elif ch == "\t":
+                out.append("\\t")
+            elif ch == "\r":
+                out.append("\\r")
+            else:
+                out.append(ch)
+        out.append('"')
+        return "".join(out)
+
+    def x_name(self, n: tuple) -> str:
+        if n[1] in ("self", "this"):
+            return self.self_name
+        return self.name(n[1])
+
+    def x_un(self, n: tuple) -> str:
+        return f"({n[1]}{self.expr(n[2])})"
+
+    def x_not(self, n: tuple) -> str:
+        return f"(!{self.expr(n[1])})"
+
+    def x_and(self, n: tuple) -> str:
+        return f"({self.expr(n[1])} && {self.expr(n[2])})"
+
+    def x_or(self, n: tuple) -> str:
+        return f"({self.expr(n[1])} || {self.expr(n[2])})"
+
+    def x_cmp(self, n: tuple) -> str:
+        parts = []
+        left = n[1]
+        for op, right in n[2]:
+            parts.append(self.compare(op, left, right))
+            left = right
+        return parts[0] if len(parts) == 1 else "(" + " && ".join(parts) + ")"
+
+    def compare(self, op: str, left: tuple, right: tuple) -> str:
+        if op in ("in", "not in"):
+            code = self.contains(self.expr(right), self.tt(right), self.expr(left))
+            return code if op == "in" else f"(!{code})"
+        return f"({self.expr(left)} {self.cmp_op(op)} {self.expr(right)})"
+
+    def cmp_op(self, op: str) -> str:
+        return op
+
+    def contains(self, seq: str, seq_type: Any, item: str) -> str:
+        raise CodegenError("IN is not supported on this target")
+
+    def x_bin(self, n: tuple) -> str:
+        op, l, r = n[1], n[2], n[3]
+        lt, rt = self.tt(l), self.tt(r)
+        if op == "+" and (lt == STRING or rt == STRING):
+            return self.concat([(self.expr(l), lt), (self.expr(r), rt)])
+        a, b = self.expr(l), self.expr(r)
+        if op == "/":
+            return self.div(a, lt, b, rt)
+        if op == "%":
+            return self.mod(a, lt, b, rt)
+        if op == "**":
+            return self.power(a, lt, b, rt)
+        return self.arith(op, a, lt, b, rt)
+
+    def arith(self, op: str, a: str, lt: Any, b: str, rt: Any) -> str:
+        return f"({a} {op} {b})"
+
+    def x_list(self, n: tuple) -> str:
+        raise NotImplementedError
+
+    def coerce(self, code: str, src: Any, dst: Any) -> str:
+        return code
+
+    def val(self, node: tuple, dst: Any) -> str:
+        """The value of `node` where a `dst` is expected (an empty [] takes the target's list type)."""
+        if node[0] == "list" and not node[1] and is_list(dst):
+            return self.default(dst)
+        return self.coerce(self.expr(node), self.tt(node), dst)
+
+    def x_call(self, n: tuple) -> str:
+        fn, args = n[1], n[2]
+        if fn[0] == "name":
+            fname = fn[1]
+            if fname in self.ty.funcs:
+                return self.call_user(fname, args)
+            if fname in self.ty.classes:
+                return self.x_new(("new", fname, args))
+            return self.call_builtin(fname, args)
+        if fn[0] == "attr":
+            return self.call_method(fn[1], fn[2], args)
+        raise CodegenError("this call cannot be compiled")
+
+    def call_user(self, fname: str, args: list[tuple]) -> str:
+        info = self.ty.funcs[fname]
+        parts = [self.val(a, p[1]) for a, p in zip(args, info.params)]
+        return f"{self.name(fname)}({', '.join(parts)})"
+
+    def call_method(self, base: tuple, method: str, args: list[tuple]) -> str:
+        bt = self.tt(base)
+        cls = self.ty.classes[bt[1]]
+        info = cls.methods[method]
+        parts = [self.val(a, p[1]) for a, p in zip(args, info.params)]
+        return f"{self.expr(base)}.{self.name(method)}({', '.join(parts)})"
+
+    def call_builtin(self, fname: str, args: list[tuple]) -> str:
+        raise CodegenError(f"function `{fname}` is not available on this target")
+
+    def x_attr(self, n: tuple) -> str:
+        return f"{self.expr(n[1])}.{self.name(n[2])}"
+
+    def x_slice(self, n: tuple) -> str:
+        raise CodegenError("slices only work when running or compiling to Python")
+
+    def x_dict(self, n: tuple) -> str:
+        raise CodegenError("dictionaries only work when running or compiling to Python")
+
+    def x_addr(self, n: tuple) -> str:
+        raise CodegenError("pointers only work when running or compiling to Python")
+
+    x_deref = x_addr
+
+
+# ===========================================================================
+# JavaScript and TypeScript
+# ===========================================================================
+
+class JsEmitter(Emitter):
+    ext = "js"
+    self_name = "this"
+    reserved = {
+        "var", "let", "const", "function", "class", "new", "delete", "typeof", "void", "null", "undefined", "this",
+        "default", "switch", "case", "do", "yield", "await", "async", "export", "import", "with", "in", "of",
+        "instanceof", "try", "catch", "finally", "throw", "enum", "super", "static", "interface", "package",
+        "private", "protected", "public", "implements", "debugger", "arguments", "eval", "name", "length",
+    }
+    typed = False
+
+    # -- types ---------------------------------------------------------------
+    def tn(self, t: Any) -> str:
+        if t == INT or t == FLOAT:
+            return "number"
+        if t == STRING:
+            return "string"
+        if t == BOOL:
+            return "boolean"
+        if t == VOID:
+            return "void"
+        if is_list(t):
+            inner = self.tn(t[1])
+            return f"{inner}[]"
+        if is_obj(t):
+            return t[1]
+        return "any"
+
+    def ann(self, t: Any) -> str:
+        return f": {self.tn(t)}" if self.typed else ""
+
+    def default(self, t: Any) -> str:
+        if t in (INT, FLOAT):
+            return "0"
+        if t == STRING:
+            return '""'
+        if t == BOOL:
+            return "false"
+        if is_list(t):
+            return "[]"
+        return "null as any" if self.typed else "null"
+
+    # -- program ---------------------------------------------------------------
+    def generate(self) -> str:
+        for cls in self.ty.classes.values():
+            self.emit_class(cls)
+            self.w()
+        for info in self.ty.funcs.values():
+            self.emit_function(info)
+            self.w()
+        self.scope = self.ty.main
+        for name, t in self.ty.main.vars.items():
+            if name not in self.ty.main.loop_vars:
+                self.w(f"let {self.name(name)}{self.ann(t)} = {self.default(t)};")
+        self.block(self.top_level())
+        body = "\n".join(self.out).rstrip()
+        head = ["'use strict';"] + (["export {};"] if self.typed else []) + [""]
+        helpers = self.helper_lines()
+        needed: list[str] = []
+        changed = True
+        while changed:
+            changed = False
+            for name in helpers:
+                if name in needed:
+                    continue
+                text = body + "\n" + "\n".join(l for n in needed for l in helpers[n])
+                if re.search(rf"\b{name}\b", text):
+                    needed.append(name)
+                    changed = True
+        for name in helpers:
+            if name in needed:
+                head.extend(helpers[name])
+        if needed:
+            head.append("")
+        return "\n".join(head) + "\n" + body + "\n"
+
+    def helper_lines(self) -> dict[str, list[str]]:
+        a = ": any" if self.typed else ""
+        s = ": string" if self.typed else ""
+        n = ": number" if self.typed else ""
+        nl = ": number[]" if self.typed else ""
+        return {
+            "_babel_text": [
+                f"function _babel_text(value{a}){s} {{",
+                "    if (Array.isArray(value)) { return '[' + value.map(_babel_text).join(', ') + ']'; }",
+                "    return String(value);",
+                "}",
+            ],
+            "_babel_mod": [f"function _babel_mod(a{n}, b{n}){n} {{ return ((a % b) + b) % b; }}"],
+            "_babel_range": [
+                f"function _babel_range(start{n}, end{n}, step{n} = 1){nl} {{",
+                f"    const values{nl} = [];",
+                "    if (step === 0) { throw new Error('RANGE step cannot be 0'); }",
+                "    if (step > 0) { for (let v = start; v <= end; v += step) values.push(v); }",
+                "    else { for (let v = start; v >= end; v += step) values.push(v); }",
+                "    return values;",
+                "}",
+            ],
+            "MEM_NEW": [f"function MEM_NEW(size{n}){nl} {{ return new Array(size).fill(0); }}"],
+            "MEM_GET": [f"function MEM_GET(buf{nl}, idx{n}){n} {{ return buf[idx]; }}"],
+            "MEM_SET": [f"function MEM_SET(buf{nl}, idx{n}, value{n}){n} {{ buf[idx] = value; return value; }}"],
+            "MEM_LEN": [f"function MEM_LEN(buf{nl}){n} {{ return buf.length; }}"],
+        }
+
+    def params_code(self, info: FuncInfo) -> str:
+        return ", ".join(f"{self.name(p[0])}{self.ann(p[1])}" for p in info.params)
+
+    def emit_function(self, info: FuncInfo) -> None:
+        self.scope = info
+        self.w(f"function {self.name(info.name)}({self.params_code(info)}){self.ann(info.ret)} {{")
+        self.level += 1
+        self.locals_of(info)
+        self.block(info.node.body)
+        self.level -= 1
+        self.w("}")
+
+    def locals_of(self, info: FuncInfo) -> None:
+        params = {p[0] for p in info.params}
+        for name, t in info.vars.items():
+            if name in params or name in info.loop_vars or name == "self":
+                continue
+            self.w(f"let {self.name(name)}{self.ann(t)} = {self.default(t)};")
+
+    def emit_class(self, cls: Any) -> None:
+        self.w(f"class {cls.name} {{")
+        self.level += 1
+        if self.typed:
+            for fname, ft in cls.fields.items():
+                self.w(f"{self.name(fname)}: {self.tn(ft)} = {self.default(ft)};")
+        else:
+            self.w("constructor(...args) {")
+            for fname, ft in cls.fields.items():
+                self.w(f"    this.{self.name(fname)} = {self.default(ft)};")
+            if cls.init:
+                self.w("    this._init(...args);")
+            self.w("}")
+        if cls.init:
+            self.scope = cls.init
+            if self.typed:
+                self.w(f"constructor({self.params_code(cls.init)}) {{")
+            else:
+                self.w(f"_init({self.params_code(cls.init)}) {{")
+            self.level += 1
+            self.locals_of(cls.init)
+            self.block(cls.init.node.body)
+            self.level -= 1
+            self.w("}")
+        for m in cls.methods.values():
+            self.scope = m
+            self.w(f"{self.name(m.name)}({self.params_code(m)}){self.ann(m.ret)} {{")
+            self.level += 1
+            self.locals_of(m)
+            self.block(m.node.body)
+            self.level -= 1
+            self.w("}")
+        self.level -= 1
+        self.w("}")
+
+    # -- statements --------------------------------------------------------------
+    def place(self, text: str) -> str:
+        return self.expr(tree(text))
+
+    def s_AssignStmt(self, s: Any) -> None:
+        t = self.scope.vars.get(s.name)
+        self.w(f"{self.name(s.name)} = {self.coerce(self.expr(tree(s.expr)), self.tt(tree(s.expr)), t)};")
+
+    def s_SetAttrStmt(self, s: Any) -> None:
+        self.w(f"{self.place(s.target)} = {self.expr(tree(s.expr))};")
+
+    def s_SetIndexStmt(self, s: Any) -> None:
+        self.w(f"{self.place(s.name)}[{self.expr(tree(s.index))}] = {self.expr(tree(s.expr))};")
+
+    def s_AddStmt(self, s: Any) -> None:
+        self.w(f"{self.name(s.name)} += {self.expr(tree(s.expr))};")
+
+    def s_AppendStmt(self, s: Any) -> None:
+        self.w(f"{self.place(s.name)}.push({self.expr(tree(s.expr))});")
+
+    def s_PrintStmt(self, s: Any) -> None:
+        node = tree(s.expr)
+        self.w(f"console.log({self.show(self.expr(node), self.tt(node))});")
+
+    def show(self, code: str, t: Any) -> str:
+        if t == STRING:
+            return code
+        if is_list(t):
+            return f"_babel_text({code})"
+        return f"String({code})"
+
+    def s_ForStmt(self, s: Any) -> None:
+        it = tree(s.iterable)
+        var = self.name(s.var)
+        parts = self.range_parts(it)
+        if parts:
+            start, end, step = parts
+            cmp = "<=" if step > 0 else ">="
+            inc = f"{var} += {step}" if step > 0 else f"{var} -= {-step}"
+            self.w(f"for (let {var} = {self.expr(start)}; {var} {cmp} {self.expr(end)}; {inc}) {{")
+        else:
+            self.w(f"for (const {var} of {self.expr(it)}) {{")
+        self.level += 1
+        self.block(s.body)
+        self.level -= 1
+        self.w("}")
+
+    # -- expressions ----------------------------------------------------------------
+    def x_list(self, n: tuple) -> str:
+        return "[" + ", ".join(self.expr(e) for e in n[1]) + "]"
+
+    def x_len(self, n: tuple) -> str:
+        return f"{self.expr(n[1])}.length"
+
+    def x_range(self, n: tuple) -> str:
+        step = self.expr(n[3]) if n[3] is not None else "1"
+        return f"_babel_range({self.expr(n[1])}, {self.expr(n[2])}, {step})"
+
+    def x_index(self, n: tuple) -> str:
+        return f"{self.expr(n[1])}[{self.expr(n[2])}]"
+
+    def x_new(self, n: tuple) -> str:
+        return f"new {n[1]}({', '.join(self.expr(a) for a in n[2])})"
+
+    def x_attr(self, n: tuple) -> str:
+        return f"{self.expr(n[1])}.{self.name(n[2])}"
+
+    def cmp_op(self, op: str) -> str:
+        return {"==": "===", "!=": "!=="}.get(op, op)
+
+    def contains(self, seq: str, seq_type: Any, item: str) -> str:
+        return f"{seq}.includes({item})"
+
+    def concat(self, parts: list) -> str:
+        return "(" + " + ".join(code if t == STRING else self.show(code, t) for code, t in parts) + ")"
+
+    def div(self, a: str, lt: Any, b: str, rt: Any) -> str:
+        return f"({a} / {b})"
+
+    def mod(self, a: str, lt: Any, b: str, rt: Any) -> str:
+        return f"_babel_mod({a}, {b})"
+
+    def power(self, a: str, lt: Any, b: str, rt: Any) -> str:
+        return f"({a} ** {b})"
+
+    def call_builtin(self, fname: str, args: list[tuple]) -> str:
+        a = [self.expr(x) for x in args]
+        if fname == "MEM_NEW":
+            return f"MEM_NEW({a[0]})"
+        if fname == "MEM_GET":
+            return f"MEM_GET({a[0]}, {a[1]})"
+        if fname == "MEM_SET":
+            return f"MEM_SET({a[0]}, {a[1]}, {a[2]})"
+        if fname == "MEM_LEN":
+            return f"MEM_LEN({a[0]})"
+        if fname == "len":
+            return f"{a[0]}.length"
+        if fname == "abs":
+            return f"Math.abs({a[0]})"
+        if fname in ("min", "max"):
+            return f"Math.{fname}({', '.join(a)})"
+        return super().call_builtin(fname, args)
+
+
+class TsEmitter(JsEmitter):
+    ext = "ts"
+    typed = True
+
+    def compare(self, op: str, left: tuple, right: tuple) -> str:
+        if op in ("==", "!=") and self.tt(left) == BOOL:
+            # TypeScript narrows `let f: boolean = false` to the literal `false`; widen it back
+            return f"((({self.expr(left)}) as boolean) {self.cmp_op(op)} (({self.expr(right)}) as boolean))"
+        return super().compare(op, left, right)
+
+
+def generate_js(program: Any, typescript: bool = False) -> str:
+    return (TsEmitter if typescript else JsEmitter)(program).generate()

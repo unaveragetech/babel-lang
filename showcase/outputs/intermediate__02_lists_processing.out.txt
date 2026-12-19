@@ -1,0 +1,11 @@
+script: showcase\intermediate\02_lists_processing.bbl
+returncode: 0
+
+--- STDOUT ---
+numbers=[3, 6, 8, 13]
+second=6
+length=4
+sum=30
+
+--- STDERR ---
+

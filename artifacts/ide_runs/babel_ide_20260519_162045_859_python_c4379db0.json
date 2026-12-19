@@ -1,0 +1,12 @@
+{
+  "status": "ok",
+  "lang": "python",
+  "timestamp": "2026-05-19T16:20:46",
+  "source": "artifacts/ide_runs/babel_ide_20260519_162045_859_python_c4379db0.bbl",
+  "compiled": "artifacts/ide_runs/babel_ide_20260519_162045_859_python_c4379db0.py",
+  "runtime": "artifacts/ide_runs/babel_ide_20260519_162045_859_python_c4379db0.runtime.log",
+  "diagnostics": "artifacts/ide_runs/babel_ide_20260519_162045_859_python_c4379db0.diagnostics.log",
+  "sourceLineCount": 2,
+  "compiledLineCount": 2,
+  "diagnosticCount": 0
+}

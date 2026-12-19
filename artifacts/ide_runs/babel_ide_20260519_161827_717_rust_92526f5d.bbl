@@ -1,0 +1,12 @@
+SET total TO 0
+FOR n IN RANGE 1 TO 5
+    IF n = 2
+        CONTINUE
+    END IF
+    IF n = 5
+        BREAK
+    END IF
+    ADD n TO total
+END FOR
+
+PRINT "Total: " + total

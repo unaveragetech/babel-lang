@@ -1,0 +1,10 @@
+script: showcase\advanced\03_typed_cross_target_style.bbl
+returncode: 0
+
+--- STDOUT ---
+reading 0 => cold
+reading 1 => warm
+reading 2 => hot
+
+--- STDERR ---
+

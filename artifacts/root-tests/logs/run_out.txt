@@ -1,0 +1,90 @@
+Set value1 to: 5
+Set value2 to: 3
+Entering max with a=5, b=3
+Returning a from max: 5
+Larger value is: 5
+Set fib_num to: 6
+Entering fibonacci with n=6
+Entering fibonacci with n=5
+Entering fibonacci with n=4
+Entering fibonacci with n=3
+Entering fibonacci with n=2
+Entering fibonacci with n=1
+Returning n from fibonacci (base case): 1
+Computed a=fibonacci(n-1): 1
+Entering fibonacci with n=0
+Returning n from fibonacci (base case): 0
+Computed b=fibonacci(n-2): 0
+Returning sum of a and b from fibonacci: 1
+Computed a=fibonacci(n-1): 1
+Entering fibonacci with n=1
+Returning n from fibonacci (base case): 1
+Computed b=fibonacci(n-2): 1
+Returning sum of a and b from fibonacci: 2
+Computed a=fibonacci(n-1): 2
+Entering fibonacci with n=2
+Entering fibonacci with n=1
+Returning n from fibonacci (base case): 1
+Computed a=fibonacci(n-1): 1
+Entering fibonacci with n=0
+Returning n from fibonacci (base case): 0
+Computed b=fibonacci(n-2): 0
+Returning sum of a and b from fibonacci: 1
+Computed b=fibonacci(n-2): 1
+Returning sum of a and b from fibonacci: 3
+Computed a=fibonacci(n-1): 3
+Entering fibonacci with n=3
+Entering fibonacci with n=2
+Entering fibonacci with n=1
+Returning n from fibonacci (base case): 1
+Computed a=fibonacci(n-1): 1
+Entering fibonacci with n=0
+Returning n from fibonacci (base case): 0
+Computed b=fibonacci(n-2): 0
+Returning sum of a and b from fibonacci: 1
+Computed a=fibonacci(n-1): 1
+Entering fibonacci with n=1
+Returning n from fibonacci (base case): 1
+Computed b=fibonacci(n-2): 1
+Returning sum of a and b from fibonacci: 2
+Computed b=fibonacci(n-2): 2
+Returning sum of a and b from fibonacci: 5
+Computed a=fibonacci(n-1): 5
+Entering fibonacci with n=4
+Entering fibonacci with n=3
+Entering fibonacci with n=2
+Entering fibonacci with n=1
+Returning n from fibonacci (base case): 1
+Computed a=fibonacci(n-1): 1
+Entering fibonacci with n=0
+Returning n from fibonacci (base case): 0
+Computed b=fibonacci(n-2): 0
+Returning sum of a and b from fibonacci: 1
+Computed a=fibonacci(n-1): 1
+Entering fibonacci with n=1
+Returning n from fibonacci (base case): 1
+Computed b=fibonacci(n-2): 1
+Returning sum of a and b from fibonacci: 2
+Computed a=fibonacci(n-1): 2
+Entering fibonacci with n=2
+Entering fibonacci with n=1
+Returning n from fibonacci (base case): 1
+Computed a=fibonacci(n-1): 1
+Entering fibonacci with n=0
+Returning n from fibonacci (base case): 0
+Computed b=fibonacci(n-2): 0
+Returning sum of a and b from fibonacci: 1
+Computed b=fibonacci(n-2): 1
+Returning sum of a and b from fibonacci: 3
+Computed b=fibonacci(n-2): 3
+Returning sum of a and b from fibonacci: 8
+Fibonacci of 6 is: 8
+Outer loop: 0
+  Inner loop: 0
+  Inner loop: 1
+Outer loop: 1
+  Inner loop: 0
+  Inner loop: 1
+Outer loop: 2
+  Inner loop: 0
+  Inner loop: 1

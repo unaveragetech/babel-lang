@@ -1,0 +1,6 @@
+DEFINE greet(name: string) -> string
+    RETURN "Hello, " + name
+END FUNCTION
+
+SET result: string TO CALL greet WITH "World"
+PRINT result

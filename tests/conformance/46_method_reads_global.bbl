@@ -1,0 +1,11 @@
+factor = 3
+CLASS Scaler
+    DEFINE init(self, base: int) -> void
+        SET self.base TO base
+    END FUNCTION
+    DEFINE scaled(self) -> int
+        RETURN self.base * factor
+    END FUNCTION
+END CLASS
+s = NEW Scaler WITH 5
+print CALL s.scaled

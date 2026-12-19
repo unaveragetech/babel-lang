@@ -1,0 +1,4 @@
+function sq(n: int) -> int
+    return n * n
+print "sq=" + sq(4)
+print sq(sq(2))

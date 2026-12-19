@@ -1,0 +1,13 @@
+script: showcase\advanced\06_pointer_driven_state.bbl
+returncode: 0
+
+--- STDOUT ---
+round 0 => counter=3
+round 1 => counter=6
+round 2 => counter=9
+round 3 => counter=12
+round 4 => counter=15
+final counter=15
+
+--- STDERR ---
+

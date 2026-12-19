@@ -1,0 +1,4 @@
+FOR i IN RANGE 1 TO 2
+    COMMENT Loop comment
+    PRINT "x"
+END FOR

@@ -1,0 +1,18 @@
+COMMENT Advanced module used by showcase scripts
+SET module_name TO "MathTools"
+
+DEFINE square(n: int) -> int
+    RETURN n * n
+END FUNCTION
+
+DEFINE cube(n: int) -> int
+    RETURN n * n * n
+END FUNCTION
+
+DEFINE sum_to_n(n: int) -> int
+    SET total TO 0
+    FOR i IN RANGE 1 TO n
+        ADD i TO total
+    END FOR
+    RETURN total
+END FUNCTION

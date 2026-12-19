@@ -1,0 +1,6 @@
+function total(xs: array[int]) -> int
+    t = 0
+    for each x in xs
+        t += x
+    return t
+print total([1, 2, 3])

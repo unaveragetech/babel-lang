@@ -1,0 +1,14 @@
+COMMENT Intermediate 02: list creation, indexing, append, length, traversal
+SET numbers TO [3, 5, 8]
+APPEND 13 TO numbers
+SET numbers[1] TO 6
+
+PRINT "numbers=" + numbers
+PRINT "second=" + numbers[1]
+PRINT "length=" + LENGTH OF numbers
+
+SET total TO 0
+FOR value IN numbers
+    ADD value TO total
+END FOR
+PRINT "sum=" + total

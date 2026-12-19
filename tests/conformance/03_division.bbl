@@ -1,0 +1,7 @@
+print 8 / 2
+print 1 / 4
+print 10 / 4 + 1
+x: float = 9 / 2
+print x
+n = 7
+print n / 2

@@ -1,0 +1,24 @@
+COMMENT Advanced data tools module
+DEFINE sum_values(values: array[int]) -> int
+    SET total TO 0
+    FOR v IN values
+        ADD v TO total
+    END FOR
+    RETURN total
+END FUNCTION
+
+DEFINE max_value(values: array[int]) -> int
+    SET best TO values[0]
+    FOR v IN values
+        IF v > best
+            SET best TO v
+        END IF
+    END FOR
+    RETURN best
+END FUNCTION
+
+DEFINE mean_floor(values: array[int]) -> int
+    SET total TO CALL sum_values WITH values
+    SET count TO LENGTH OF values
+    RETURN total / count
+END FUNCTION
