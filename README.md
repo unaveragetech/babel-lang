@@ -219,3 +219,7 @@ Babel is young. It is aimed at small, clear programs, not at replacing a languag
 ## Contributing
 
 Ideas, bug reports and new example programs are very welcome. The easiest way to help is to write a small `.bbl` program that surprises you, and add it to `tests/conformance/`. If any language disagrees with the interpreter, the tool will show you exactly where.
+
+## License
+
+Babel is released under the [SDUC License v1.1](LICENSE) (Small Developer Use Clause): free for personal, educational, open-source and small non-commercial use, with attribution required for commercial use. It is source-available rather than OSI open source, so please read the license for the details.
