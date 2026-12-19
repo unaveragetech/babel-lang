@@ -1,4 +1,30 @@
-# Babel
+<p align="center">
+  <img src="docs/img/banner.svg" alt="Babel: a programming language you can read out loud" width="100%">
+</p>
+
+<p align="center">
+  <a href="LICENSE"><img alt="License: SDUC 1.1" src="https://img.shields.io/badge/license-SDUC%201.1-6d28d9"></a>
+  <img alt="Python 3" src="https://img.shields.io/badge/runs%20on-Python%203-3776ab?logo=python&logoColor=white">
+  <img alt="7 targets" src="https://img.shields.io/badge/compiles%20to-7%20languages-2563eb">
+  <img alt="Conformance 47/47" src="https://img.shields.io/badge/conformance-47%2F47%20per%20target-16a34a">
+  <img alt="Syntax: English-like" src="https://img.shields.io/badge/syntax-English--like-f59e0b">
+  <a href="docs/BABEL_USER_GUIDE.md"><img alt="Docs" src="https://img.shields.io/badge/docs-read%20the%20guide-0ea5e9"></a>
+</p>
+
+<p align="center">
+  <b>Write the idea once.</b> Run it, or turn it into
+  <code>Python</code> · <code>JavaScript</code> · <code>TypeScript</code> · <code>Java</code> · <code>Rust</code> · <code>C</code> · <code>C++</code>
+</p>
+
+<p align="center">
+  <a href="#try-it-in-60-seconds">Quick start</a> ·
+  <a href="docs/WHY_BABEL.md">Why Babel</a> ·
+  <a href="docs/SYNTAX_COMPARED.md">Compared to other languages</a> ·
+  <a href="docs/BABEL_USER_GUIDE.md">Guide</a> ·
+  <a href="examples/README.md">Examples</a>
+</p>
+
+---
 
 **A programming language you can read out loud.**
 
