@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="720" height="304" viewBox="0 0 720 304" font-family="Segoe UI,Helvetica,Arial,sans-serif">
+<rect width="720" height="304" rx="10" fill="#ffffff" stroke="#e5e7eb"/>
+<text x="20" y="32" font-size="17" font-weight="600" fill="#111827">Sum and average a list</text>
+<text x="20" y="52" font-size="12" fill="#6b7280">characters of source, shorter is lighter</text>
+<text x="100" y="87" font-size="13" text-anchor="end" fill="#111827" font-weight="600">Babel</text>
+<rect x="110" y="73" width="219" height="22" rx="4" fill="#6d28d9"/>
+<text x="337" y="89" font-size="12" fill="#374151">131</text>
+<text x="100" y="121" font-size="13" text-anchor="end" fill="#111827" font-weight="400">Python</text>
+<rect x="110" y="107" width="224" height="22" rx="4" fill="#9ca3af"/>
+<text x="342" y="123" font-size="12" fill="#374151">134</text>
+<text x="100" y="155" font-size="13" text-anchor="end" fill="#111827" font-weight="400">JavaScript</text>
+<rect x="110" y="141" width="271" height="22" rx="4" fill="#9ca3af"/>
+<text x="389" y="157" font-size="12" fill="#374151">162</text>
+<text x="100" y="189" font-size="13" text-anchor="end" fill="#111827" font-weight="400">Rust</text>
+<rect x="110" y="175" width="350" height="22" rx="4" fill="#9ca3af"/>
+<text x="468" y="191" font-size="12" fill="#374151">209</text>
+<text x="100" y="223" font-size="13" text-anchor="end" fill="#111827" font-weight="400">C</text>
+<rect x="110" y="209" width="506" height="22" rx="4" fill="#9ca3af"/>
+<text x="624" y="225" font-size="12" fill="#374151">302</text>
+<text x="100" y="257" font-size="13" text-anchor="end" fill="#111827" font-weight="400">Java</text>
+<rect x="110" y="243" width="520" height="22" rx="4" fill="#9ca3af"/>
+<text x="638" y="259" font-size="12" fill="#374151">310</text>
+</svg>

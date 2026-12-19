@@ -112,6 +112,14 @@ print CALL acct.describe        # Mina has 110
 
 ---
 
+## How it compares
+
+The same program in six languages, run and checked to print identical output (full side-by-side in [Syntax compared](docs/SYNTAX_COMPARED.md)):
+
+![Source size for the sum program](docs/img/size_sum.svg)
+
+Babel is about as short as Python and well under half the size of Java or C, but the real saving is what you *don't* have to remember: wrappers, types, casts, format codes and memory.
+
 ## The deeper idea: one meaning, many languages
 
 Most "compile to X" tools give you a rough translation and wish you luck. Babel makes a stronger promise:
@@ -180,6 +188,7 @@ Read more on how this works, without the jargon, in [How Babel works](docs/HOW_B
 | If you want to... | Read |
 |---|---|
 | Understand *why* Babel is shaped this way | [Why Babel](docs/WHY_BABEL.md) |
+| See Babel side by side with Python, JS, Java, Rust, C | [Syntax compared](docs/SYNTAX_COMPARED.md) |
 | See the idea behind the translation | [How Babel works](docs/HOW_BABEL_WORKS.md) |
 | Learn the language step by step | [User guide](docs/BABEL_USER_GUIDE.md) |
 | Look up every keyword | [Language reference](docs/BABEL_LANGUAGE.md) |
