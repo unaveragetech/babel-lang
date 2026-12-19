@@ -1,0 +1,14 @@
+COMMENT Functions that return a value
+function grade(score: int) -> string
+    if score >= 90
+        return "A"
+    else if score >= 80
+        return "B"
+    else if score >= 70
+        return "C"
+    else
+        return "Keep going"
+
+scores = [95, 82, 71, 40]
+for each s in scores
+    print s + " -> " + grade(s)

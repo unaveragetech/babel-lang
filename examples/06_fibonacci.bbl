@@ -1,0 +1,11 @@
+COMMENT Recursion, with the CALL ... WITH style
+DEFINE fibonacci(n: int) -> int
+    IF n <= 1
+        RETURN n
+    ELSE
+        RETURN CALL fibonacci WITH n - 1 + CALL fibonacci WITH n - 2
+    END IF
+END FUNCTION
+
+for i in 0 to 10
+    print "fibonacci(" + i + ") = " + CALL fibonacci WITH i

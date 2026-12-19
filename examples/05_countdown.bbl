@@ -1,0 +1,9 @@
+COMMENT Loops that read like instructions
+n = 5
+while n > 0
+    print n
+    n -= 1
+print "Liftoff"
+
+repeat 3 times
+    print "again"

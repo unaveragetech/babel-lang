@@ -17,3 +17,10 @@ output.python
 Output.java
 Output.class
 **/test_results.txt
+
+# local / generated
+.env
+artifacts/
+eslint_security_results.txt
+test_script.py
+*.exe

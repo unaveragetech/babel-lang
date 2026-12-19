@@ -1,0 +1,13 @@
+COMMENT A shopping cart: lists, loops, and a little math
+prices = [4.5, 12, 3.25, 8]
+names = ["tea", "book", "pen", "mug"]
+
+subtotal = 0
+for each p in prices
+    subtotal += p
+
+tax = subtotal * 0.25
+print "Items: " + names
+print "Subtotal: " + subtotal
+print "Tax: " + tax
+print "Total: " + (subtotal + tax)

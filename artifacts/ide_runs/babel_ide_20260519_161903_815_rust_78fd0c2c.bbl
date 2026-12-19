@@ -1,6 +1,0 @@
-SET x TO 10
-
-SET result TO CALL double WITH x
-
-COMMENT [javascript]
-COMMENT const value = 42; console.log(value);

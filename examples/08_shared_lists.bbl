@@ -1,0 +1,16 @@
+COMMENT Lists are shared, so a function can change the list it is given
+function double_all(xs: array[int])
+    for i in 0 to LENGTH OF xs - 1
+        SET xs[i] TO xs[i] * 2
+
+nums = [1, 2, 3]
+double_all(nums)
+print nums
+
+function squares(n: int) -> array[int]
+    out = []
+    for i in 1 to n
+        append i * i to out
+    return out
+
+print squares(5)

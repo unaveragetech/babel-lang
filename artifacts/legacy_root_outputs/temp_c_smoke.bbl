@@ -1,3 +1,0 @@
-SET x TO 7
-SET y TO 5
-PRINT "sum=" + (x + y)

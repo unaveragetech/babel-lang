@@ -1,0 +1,4 @@
+Items: [tea, book, pen, mug]
+Subtotal: 27.75
+Tax: 6.9375
+Total: 34.6875

@@ -1,0 +1,24 @@
+COMMENT Objects: a class with state and behaviour
+CLASS Account
+    DEFINE init(self, owner: string, balance: int) -> void
+        SET self.owner TO owner
+        SET self.balance TO balance
+    END FUNCTION
+
+    DEFINE deposit(self, amount: int) -> void
+        SET self.balance TO self.balance + amount
+    END FUNCTION
+
+    DEFINE describe(self) -> string
+        RETURN self.owner + " has " + self.balance
+    END FUNCTION
+END CLASS
+
+acct = NEW Account WITH "Mina" AND 100
+CALL acct.deposit WITH 50
+print CALL acct.describe
+
+COMMENT Objects are shared, like in Python: a second name is the same account
+same = acct
+CALL same.deposit WITH 10
+print CALL acct.describe
