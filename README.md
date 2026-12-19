@@ -32,8 +32,8 @@ It is a language for learning, for sketching ideas, and for anyone who has ever 
 You only need Python 3.
 
 ```powershell
-git clone <this repo>
-cd babel
+git clone https://github.com/unaveragetech/babel-lang.git
+cd babel-lang
 python babel_interpreter.py examples/01_hello.bbl run
 ```
 
