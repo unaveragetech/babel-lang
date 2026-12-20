@@ -14,10 +14,20 @@ Your final research report (BabelSQL, FastDB, the graphics and ray-tracing exper
 | Integer widths: compiled targets wrapped at 32 bits | (design) | Whole numbers are 64-bit on every compiled target. | `57_big_range` |
 | Toolchain availability | P1 | `python setup_babel.py` fetches everything and `--check` reports it. | n/a |
 
-## Not done yet
+## Closed since the first pass
 
-- Configurable build and run timeouts in the runner.
-- A separate `tsc --noEmit` type-check gate for TypeScript.
-- Sanitizers, randomized differential fuzzing, and CI. Today the conformance suite runs on demand (`python tools/conformance.py`).
-- Whole numbers beyond 64 bits (Python's reference interpreter has no limit; compiled targets stop at 64).
-- The BabelSQL durability and query-breadth roadmap is application work that lives outside this compiler repo.
+| Item | How |
+|---|---|
+| Build and run timeouts | `BABEL_BUILD_TIMEOUT` (default 180 s) and `BABEL_RUN_TIMEOUT` (default 60 s) |
+| TypeScript type check | the `ts` route compiles with `tsc --strict`, so a type error fails the run |
+| Sanitizers | `BABEL_SANITIZE=1` (address and undefined-behaviour checks on Linux/macOS; undefined-behaviour traps on Windows) |
+| Randomized differential testing | `python tools/fuzz.py --seed N` |
+| CI | `.github/workflows/ci.yml` runs tests, conformance, fuzzing and the sanitizer build on every push |
+| Numbers past 64 bits | the interpreter now stops with an error instead of carrying on |
+
+## Still open
+
+- Compiled targets do not check for integer overflow.
+- Negative list positions, division by zero and out-of-range access do not behave identically on every target (see [the Blue Paper](BLUE_PAPER.md), section 6).
+- The fuzzer covers whole numbers, lists, text joining, `if` and `for`; not functions or classes.
+- The BabelSQL durability and query-breadth roadmap is application work outside this compiler repo.

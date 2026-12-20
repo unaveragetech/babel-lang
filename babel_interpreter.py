@@ -1637,17 +1637,17 @@ class PythonGenerator(CodeGenerator):
         if self.emit_all_helpers or features["needs_join"]:
             lines.extend(
                 [
-                    "def _babel_text(value):",
-                    "    if isinstance(value, bool):",
+                    "def _babel_text(value, _isa=isinstance, _bool=bool, _float=float, _int=int, _str=str, _seq=(list, tuple)):",
+                    "    if _isa(value, _bool):",
                     "        return 'true' if value else 'false'",
-                    "    if isinstance(value, float) and value.is_integer() and abs(value) < 1e15:",
-                    "        return str(int(value))",
-                    "    if isinstance(value, (list, tuple)):",
+                    "    if _isa(value, _float) and value.is_integer() and abs(value) < 1e15:",
+                    "        return _str(_int(value))",
+                    "    if _isa(value, _seq):",
                     "        return '[' + ', '.join(_babel_text(v) for v in value) + ']'",
-                    "    return str(value)",
+                    "    return _str(value)",
                     "",
-                    "def _babel_join(*parts):",
-                    "    if len(parts) > 1 and all(isinstance(p, (int, float)) and not isinstance(p, bool) for p in parts):",
+                    "def _babel_join(*parts, _isa=isinstance, _num=(int, float), _bool=bool):",
+                    "    if len(parts) > 1 and all(_isa(p, _num) and not _isa(p, _bool) for p in parts):",
                     "        return _babel_text(sum(parts))",
                     "    return ''.join(_babel_text(part) for part in parts)",
                     "",
@@ -1732,19 +1732,19 @@ class PythonGenerator(CodeGenerator):
         if "_babel_add(" in body:
             if "def _babel_text" not in body:
                 extra += [
-                    "def _babel_text(value):",
-                    "    if isinstance(value, bool):",
+                    "def _babel_text(value, _isa=isinstance, _bool=bool, _float=float, _int=int, _str=str, _seq=(list, tuple)):",
+                    "    if _isa(value, _bool):",
                     "        return 'true' if value else 'false'",
-                    "    if isinstance(value, float) and value.is_integer() and abs(value) < 1e15:",
-                    "        return str(int(value))",
-                    "    if isinstance(value, (list, tuple)):",
+                    "    if _isa(value, _float) and value.is_integer() and abs(value) < 1e15:",
+                    "        return _str(_int(value))",
+                    "    if _isa(value, _seq):",
                     "        return '[' + ', '.join(_babel_text(v) for v in value) + ']'",
-                    "    return str(value)",
+                    "    return _str(value)",
                     "",
                 ]
             extra += [
-                "def _babel_add(a, b):",
-                "    if isinstance(a, str) or isinstance(b, str):",
+                "def _babel_add(a, b, _isa=isinstance, _str=str):",
+                "    if _isa(a, _str) or _isa(b, _str):",
                 "        return _babel_text(a) + _babel_text(b)",
                 "    return a + b",
                 "",
@@ -2693,17 +2693,40 @@ def _run_command(
     timeout: Optional[int] = None,
 ) -> subprocess.CompletedProcess[str]:
     safe_command = [str(part) for part in command]
-    return subprocess.run(  # nosec B603 - command vectors are trusted and shell is never used
-        safe_command,
-        capture_output=True,
-        text=True,
-        timeout=timeout,
-        cwd=cwd,
-        check=False,
-    )
+    limit = timeout if timeout is not None else _seconds("BABEL_BUILD_TIMEOUT", 180)
+    try:
+        return subprocess.run(  # nosec B603 - command vectors are trusted and shell is never used
+            safe_command,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=limit,
+            cwd=cwd,
+            check=False,
+        )
+    except subprocess.TimeoutExpired:
+        return subprocess.CompletedProcess(safe_command, 124, "", f"timed out after {limit} seconds")
+
+
+def _seconds(name: str, default: int) -> int:
+    value = os.environ.get(name, "")
+    return int(value) if value.isdigit() and int(value) > 0 else default
+
+
+def _sanitizer_flags() -> list[str]:
+    """BABEL_SANITIZE=1 builds C and C++ with runtime checks for undefined behaviour."""
+    if not os.environ.get("BABEL_SANITIZE"):
+        return []
+    if os.name == "nt":  # mingw has no sanitizer runtime; trap on undefined behaviour instead
+        return ["-fsanitize=undefined", "-fsanitize-undefined-trap-on-error"]
+    return ["-fsanitize=address,undefined", "-fno-sanitize-recover=all"]
 
 
 def _compile_native_source(commands: list[list[str]], exe: str, lang_name: str) -> bool:
+    if os.environ.get("BABEL_SANITIZE"):
+        os.environ.setdefault("ASAN_OPTIONS", "detect_leaks=0")  # generated programs never free
+    commands = [command + _sanitizer_flags() for command in commands]
     for command in commands:
         source_dir = str(Path(command[1]).resolve().parent) if len(command) > 1 else None
         compile_proc = _run_command(command, cwd=source_dir)
@@ -2752,7 +2775,7 @@ def run_output_file_line_by_line(output_file: str, lang: str) -> int:
         if not node or not tsc:
             print("node/tsc not found. TypeScript execution skipped.")
             return 2
-        compile_proc = _run_command([tsc, str(source_path), "--target", "ES2018", "--module", "commonjs"], cwd=source_dir)
+        compile_proc = _run_command([tsc, str(source_path), "--strict", "--target", "ES2018", "--module", "commonjs"], cwd=source_dir)
         if compile_proc.returncode != 0:
             print("TypeScript compilation failed:")
             print(compile_proc.stderr.strip() or compile_proc.stdout.strip())
@@ -2765,13 +2788,13 @@ def run_output_file_line_by_line(output_file: str, lang: str) -> int:
         if not javac or not java:
             print("javac/java not found. Java execution skipped.")
             return 2
-        compile_proc = _run_command([javac, str(source_path)], cwd=source_dir)
+        compile_proc = _run_command([javac, "-encoding", "utf-8", str(source_path)], cwd=source_dir)
         if compile_proc.returncode != 0:
             print("Java compilation failed:")
             print(compile_proc.stderr.strip())
             return compile_proc.returncode
         class_name = source_path.stem
-        cmd = [java, class_name]
+        cmd = [java, "-Dstdout.encoding=UTF-8", "-Dfile.encoding=UTF-8", class_name]
         cwd = source_dir
     elif lang == "rust" or output_file.endswith(".rs"):
         rustc = shutil.which("rustc") or ensure_rust()
@@ -2826,7 +2849,7 @@ def run_output_file_line_by_line(output_file: str, lang: str) -> int:
         print("Execution not implemented for this language.")
         return 2
 
-    result = _run_command(cmd, timeout=10, cwd=cwd)
+    result = _run_command(cmd, timeout=_seconds("BABEL_RUN_TIMEOUT", 60), cwd=cwd)
     print("Output:")
     if result.stdout.strip():
         print(result.stdout.strip())
@@ -2846,6 +2869,10 @@ def output_path_for(target_lang: TargetLang) -> str:
 
 
 def main() -> None:
+    for stream in (sys.stdout, sys.stderr):  # Windows consoles default to a codepage without most of Unicode
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8", errors="replace")
+    os.environ.setdefault("PYTHONIOENCODING", "utf-8")
     if len(sys.argv) < 3:
         print("Usage: python babel_interpreter.py <input.bbl> <language|run>")
         print("Optional flags: --strict (for check), --full-runtime-helpers")

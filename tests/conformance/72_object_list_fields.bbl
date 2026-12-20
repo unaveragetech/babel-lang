@@ -1,0 +1,14 @@
+CLASS Node
+    DEFINE init(self, v: int) -> void
+        SET self.v TO v
+        SET self.kids TO []
+    END FUNCTION
+    DEFINE add(self, k: int) -> void
+        APPEND k TO self.kids
+    END FUNCTION
+END CLASS
+n = NEW Node WITH 1
+CALL n.add WITH 2
+CALL n.add WITH 3
+print n.kids
+print n.v + LENGTH OF n.kids

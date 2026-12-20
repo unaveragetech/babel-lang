@@ -1,0 +1,8 @@
+s = "abc"
+print s = "abc"
+print "b" in s
+print s < "abd"
+out = ""
+for i in 0 to 2
+    out = out + s[2 - i]
+print out

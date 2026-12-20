@@ -1,0 +1,4 @@
+print "line1\nline2"
+print "back\\slash"
+print 'single'
+print "has # hash and // slashes"

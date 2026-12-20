@@ -385,13 +385,20 @@ def _add(left: Any, right: Any) -> Any:
     return left + right
 
 
+def check_int(value: Any) -> Any:
+    """Whole numbers are 64-bit everywhere, so going past that is an error, not a silent wrap."""
+    if type(value) is int and not -(2 ** 63) <= value < 2 ** 63:
+        raise ExprError("number too large: whole numbers must fit in 64 bits")
+    return value
+
+
 _BIN: dict[str, Callable[[Any, Any], Any]] = {
-    "+": _add,
-    "-": lambda a, b: a - b,
-    "*": lambda a, b: a * b,
+    "+": lambda a, b: check_int(_add(a, b)),
+    "-": lambda a, b: check_int(a - b),
+    "*": lambda a, b: check_int(a * b),
     "/": lambda a, b: a / b,
     "%": lambda a, b: a % b,
-    "**": lambda a, b: a ** b,
+    "**": lambda a, b: check_int(a ** b),
 }
 
 _CMP: dict[str, Callable[[Any, Any], bool]] = {

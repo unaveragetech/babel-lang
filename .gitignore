@@ -27,3 +27,4 @@ test_script.py
 
 # bundled toolchain (downloaded by tools/get_rust.py)
 toolchain/
+fuzz_failures/

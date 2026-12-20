@@ -164,7 +164,7 @@ class BabelCoreTests(unittest.TestCase):
         c_code = BabelInterpreter(TargetLang.C).compile(code)
         self.assertIn("long long _babel_double(long long n)", c_code)
         self.assertIn("long long sum_array(List_int* xs)", c_code)
-        self.assertIn("c = Counter_new(10);", c_code)
+        self.assertIn("c = Counter_new(10LL);", c_code)
         self.assertNotIn("RANGE 0 TO", c_code)
 
         cpp_code = BabelInterpreter(TargetLang.CPP).compile(code)

@@ -198,9 +198,11 @@ def main() -> int:
     parser.add_argument("--loose", action="store_true")
     parser.add_argument("--coverage", action="store_true")
     parser.add_argument("--report", default="")
+    parser.add_argument("--dir", default="", help="run the .bbl programs in this folder instead")
     args = parser.parse_args()
 
-    paths = sorted(CASE_DIR.glob("*.bbl"))
+    case_dir = Path(args.dir).resolve() if args.dir else CASE_DIR
+    paths = sorted(case_dir.glob("*.bbl"))
     if args.cases:
         wanted = [w.strip() for w in args.cases.split(",") if w.strip()]
         paths = [p for p in paths if any(w in p.stem for w in wanted)]

@@ -1,6 +1,6 @@
 # Babel conformance gaps
 
-57 cases x 7 targets.
+73 cases x 7 targets.
 
 | case | python | js | ts | java | rust | c | cpp |
 |---|---|---|---|---|---|---|---|
@@ -61,6 +61,22 @@
 | 55_arg_is_element_of_mutated_list | ok | ok | ok | ok | ok | ok | ok |
 | 56_string_coercion | ok | ok | ok | ok | ok | ok | ok |
 | 57_big_range | ok | ok | ok | ok | ok | ok | ok |
+| 58_empty_list | ok | ok | ok | ok | ok | ok | ok |
+| 59_empty_range | ok | ok | ok | ok | ok | ok | ok |
+| 60_unicode | ok | ok | ok | ok | ok | ok | ok |
+| 61_int_div_neg | ok | ok | ok | ok | ok | ok | ok |
+| 62_floats | ok | ok | ok | ok | ok | ok | ok |
+| 63_shortcircuit | ok | ok | ok | ok | ok | ok | ok |
+| 64_keyword_names | ok | ok | ok | ok | ok | ok | ok |
+| 65_mutual_recursion | ok | ok | ok | ok | ok | ok | ok |
+| 66_early_return_void | ok | ok | ok | ok | ok | ok | ok |
+| 67_list_value_eq | ok | ok | ok | ok | ok | ok | ok |
+| 68_string_ops | ok | ok | ok | ok | ok | ok | ok |
+| 69_shadow_global | ok | ok | ok | ok | ok | ok | ok |
+| 70_nested_calls | ok | ok | ok | ok | ok | ok | ok |
+| 71_multiline_text | ok | ok | ok | ok | ok | ok | ok |
+| 72_object_list_fields | ok | ok | ok | ok | ok | ok | ok |
+| 73_mixed_number_list | ok | ok | ok | ok | ok | ok | ok |
 
 ## Failures by target
 

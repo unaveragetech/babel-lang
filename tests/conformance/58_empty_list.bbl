@@ -1,0 +1,7 @@
+xs = []
+print xs
+print LENGTH OF xs
+for each x in xs
+    print x
+append 1 to xs
+print xs

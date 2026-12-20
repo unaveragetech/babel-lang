@@ -1,0 +1,6 @@
+xs = [1, 2.5, 3]
+print xs
+s = 0
+for each x in xs
+    s += x
+print s

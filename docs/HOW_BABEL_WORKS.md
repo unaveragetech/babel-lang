@@ -42,7 +42,7 @@ Babel only adds a helper function to the output if your program really uses it, 
 
 ## 5. Babel proves they agree
 
-The part we are proudest of. In `tests/conformance/` live 57 tiny programs, each aimed at one idea: division, negative remainders, a function that changes a list, an object holding a list, a method that reads a global value. A tool (`python tools/conformance.py`) runs every program through the interpreter and through every target language, then compares the output line by line.
+The part we are proudest of. In `tests/conformance/` live 73 tiny programs, each aimed at one idea: division, negative remainders, a function that changes a list, an object holding a list, a method that reads a global value. A tool (`python tools/conformance.py`) runs every program through the interpreter and through every target language, then compares the output line by line.
 
 If a language disagrees, the tool shows exactly which program and which line. Nothing is "close enough". That is how Babel can honestly say that the same program does the same thing in seven languages.
 

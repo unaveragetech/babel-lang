@@ -1,0 +1,194 @@
+# The Babel Blue Paper
+
+A white paper explains a system. A blue paper talks it over. This one is a conversation about Babel: what it is like to write, why the syntax looks the way it does, what happens underneath, and where the edges are.
+
+The two voices are **the Newcomer**, who has written some code in other languages and is suspicious, and **the Builder**, who answers plainly.
+
+---
+
+## 1. "Why another language?"
+
+**Newcomer:** There are hundreds of languages. What is this one for?
+
+**Builder:** For the gap between having an idea and seeing it run. Most of what trips people up at the start is not the idea. It's the punctuation, the wrappers, and rules nobody mentioned.
+
+**Newcomer:** Python already fixed most of that.
+
+**Builder:** Much of it, and Babel owes it a lot. Two differences. First, Babel also accepts a spelled-out style that reads like instructions. Second, a Babel program can become JavaScript, TypeScript, Java, Rust, C or C++ as well as Python, and it is tested to print the same thing in each.
+
+## 2. "What does writing it feel like?"
+
+**Builder:** Like writing instructions for a patient person.
+
+```babel
+scores = [95, 82, 40]
+total = 0
+for each s in scores
+    total += s
+print "Average: " + total / LENGTH OF scores
+```
+
+**Newcomer:** It looks like pseudocode.
+
+**Builder:** That's the aim. The difference from pseudocode is that it runs.
+
+**Newcomer:** How does it feel next to Java?
+
+**Builder:** In Java you first build the room you're going to stand in: a class, then `main`, then types on everything. In Babel you're already standing in it. Next to C, you never ask who frees a list or how long it is. Next to Rust, you never argue about who owns a value; Babel handles that when it translates. The cost is that you also give up the control those languages offer. Babel doesn't let you choose a 32-bit integer or decide when memory is released.
+
+**Newcomer:** And next to JavaScript?
+
+**Builder:** Fewer surprises. There is one equality, and `-7 % 3` is `2`.
+
+[The side-by-side page](SYNTAX_COMPARED.md) shows the same programs in six languages.
+
+## 3. "Why does the syntax look like this?"
+
+### Indentation instead of braces or END
+
+**Builder:** You already indent code so a human can see its shape. Asking you to also write `{` `}` or `END IF` says the same thing twice.
+
+**Newcomer:** But I saw `END FUNCTION` in some examples.
+
+**Builder:** That is the explicit style, and it still works. Indentation is the friendly way. Behind the scenes Babel adds the `END` lines for you, so there is only one real grammar.
+
+### Two ways to say one thing
+
+```babel
+x = 5                 SET x TO 5
+x += 1                ADD 1 TO x
+greet("Ada")          CALL greet WITH "Ada"
+for i in 1 to 5       FOR i IN RANGE 1 TO 5
+repeat 3 times        (a counted loop you don't have to name)
+```
+
+**Newcomer:** Isn't two ways a mistake? Languages usually want one.
+
+**Builder:** It's a fair criticism. The spelled-out forms came first and are lovely for a first lesson: `ADD score TO total` needs no explanation. The short forms are what you want after a week. Since the short ones are rewritten into the long ones before anything else happens, they can't drift apart in meaning.
+
+### `AND` between arguments
+
+**Newcomer:** `CALL add WITH 2 AND 3`. But `and` is also logic.
+
+**Builder:** It reads well, and it is the one place where English is genuinely ambiguous. In a `CALL ... WITH`, `AND` separates arguments. If you want logic inside an argument, put it in brackets, or use the bracket form: `add(2, 3)`.
+
+### `=` means "is equal to"
+
+**Builder:** `if x = 5` is how people write it on paper. `==` works too. Inside an `if`, `=` can only be a question; on a line of its own, `x = 5` is an instruction. Position tells them apart.
+
+### Ranges include both ends
+
+**Builder:** `for i in 1 to 3` visits 1, 2 and 3. Ask anyone to count from one to three and they say three numbers. Programmers are the only people who stop at two.
+
+**Newcomer:** But list positions start at 0.
+
+**Builder:** They do, so walking a list by position is `0 to LENGTH OF xs - 1`. That is the price of following both habits, and it's why `for each x in xs` exists. Use it whenever you don't need the position.
+
+### Numbers and text
+
+**Builder:** `/` always gives the true answer, so `10 / 4` is `2.5`. `+` joins when either side is text, and adds when both are numbers. A whole decimal prints as `3`, not `3.0`.
+
+### Types you don't have to write
+
+**Newcomer:** Rust needs types. Where do they come from?
+
+**Builder:** Babel reads the whole program first. If you call `grade(95)`, then `score` is a whole number. If you append text to an empty list, it is a list of text. You may write `score: int` where it helps a reader.
+
+**Newcomer:** What if it can't tell?
+
+**Builder:** Then a translation can fail even though the program runs. Adding a type annotation is the fix. This mostly happens with lists that start empty and are never filled.
+
+## 4. "What happens when I run it?"
+
+**Builder:** Four steps.
+
+1. **Tidy.** Friendly forms become core statements.
+2. **Understand.** Each formula becomes a tree, so `2 + 3 * 4` has one meaning.
+3. **Infer.** Babel works out what every name holds.
+4. **Run or translate.** The interpreter walks the tree, or a translator writes code in another language from the same tree.
+
+**Newcomer:** Who is right when they disagree?
+
+**Builder:** The interpreter. It is the definition. A target that disagrees has a bug. There are 73 small programs in the conformance suite, plus a generator that writes random ones (`python tools/fuzz.py`) and compares all seven routes.
+
+## 5. "Are lists copied when I pass them around?"
+
+```babel
+a = [1, 2]
+b = a
+append 3 to b
+print a          COMMENT [1, 2, 3]
+print a = b      COMMENT true
+```
+
+**Builder:** No. A list or object is one thing that can have several names. Comparing two lists with `=` asks whether they hold the same values. Comparing two objects asks whether they are the same object.
+
+**Newcomer:** Can a function change my variables?
+
+**Builder:** It can change what is *inside* a list or object you give it. It cannot reassign a global: `t = t + 1` inside a function makes a local copy. That surprises people, so `check --strict` points at the line:
+
+```
+`t` is a global; changing it inside a function only changes a separate copy. RETURN the new value and set it outside instead
+```
+
+## 6. "What happens at the edges?"
+
+This is the part most language tours skip.
+
+**Newcomer:** Dividing by zero?
+
+**Builder:** The interpreter stops and tells you the line. The translations do not all do this: some stop with their own message, and some (decimal division in particular) carry on with "infinity". Don't rely on it either way; check before dividing.
+
+**Newcomer:** Very large numbers?
+
+**Builder:** Whole numbers are 64-bit. The interpreter stops with `number too large` beyond that. The compiled targets do not check: they wrap around or fail in their own way. JavaScript and TypeScript are exact only up to about 9 quadrillion (2^53).
+
+**Newcomer:** Reading past the end of a list?
+
+**Builder:** The interpreter, C and C++ stop with an error, and Java and Rust stop on their own. JavaScript and TypeScript hand back "undefined" and keep going.
+
+**Newcomer:** `xs[-1]`?
+
+**Builder:** Be careful. The interpreter and Python give the last item, as Python does. The other targets do not. Treat negative positions as not part of Babel until we decide.
+
+**Newcomer:** Emoji and accented letters?
+
+**Builder:** `LENGTH OF` and `s[i]` count characters, not bytes, on every target.
+
+**Newcomer:** Adding true and false?
+
+**Builder:** The interpreter treats them as 1 and 0. That is an accident of what it is built on, not a feature. Don't.
+
+**Newcomer:** `2 ** n` where `n` turns out negative?
+
+**Builder:** Writing a negative exponent directly, `2 ** -1`, gives `0.5` everywhere. A negative value that only appears while running is not handled on the compiled targets.
+
+**Newcomer:** Pointers, dictionaries, imports?
+
+**Builder:** Interpreter and Python only. Translating them elsewhere is refused with a message.
+
+**Newcomer:** Memory?
+
+**Builder:** Generated C never frees what it allocates. Fine for short programs, wrong for long-running ones.
+
+## 7. "When should I not use it?"
+
+**Builder:** When you need libraries, files, networks, threads, or fine control of speed and memory. Babel has none of those yet. It is for learning, for working out an algorithm, and for carrying that algorithm into another language as a readable first draft.
+
+## 8. "What is still unsettled?"
+
+**Builder:** Honest list:
+
+- negative positions: allow them everywhere, or reject them everywhere;
+- what division by zero and out-of-range access should do on every target;
+- whether true/false should be usable as numbers;
+- standard input and files, which don't exist yet;
+- freeing memory in the C target.
+
+**Newcomer:** You're telling me the flaws.
+
+**Builder:** A language you can trust is one whose edges you've been shown.
+
+---
+
+*Further reading: [Why Babel](WHY_BABEL.md) · [How Babel works](HOW_BABEL_WORKS.md) · [Language reference](BABEL_LANGUAGE.md) · [Research report status](RESEARCH_REPORT_STATUS.md)*

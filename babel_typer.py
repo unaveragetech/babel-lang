@@ -321,7 +321,8 @@ class Typer:
             if op == "/":
                 return FLOAT
             if op == "**":
-                return FLOAT if FLOAT in (a, b) else INT
+                negative = node[3][0] == "un" and node[3][1] == "-"
+                return FLOAT if FLOAT in (a, b) or negative else INT
             if a is None or b is None:
                 return a or b
             return FLOAT if FLOAT in (a, b) else INT

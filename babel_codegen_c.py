@@ -193,6 +193,8 @@ class JavaEmitter(CLike):
                 "    return String.valueOf(v);",
                 "}",
             ],
+            "_babel_len": ["static long _babel_len(String s) { return s.codePointCount(0, s.length()); }"],
+            "_babel_char": ["static String _babel_char(String s, long i) { return new String(Character.toChars(s.codePointAt(s.offsetByCodePoints(0, (int) i)))); }"],
             "_babel_fmod": ["static double _babel_fmod(double a, double b) { return a - b * Math.floor(a / b); }"],
             "_babel_range": [
                 "static ArrayList<Long> _babel_range(long start, long end, long step) {",
@@ -292,7 +294,9 @@ class JavaEmitter(CLike):
         return f"new ArrayList<{self.boxed(elem)}>(Arrays.asList({items}))"
 
     def x_len(self, n: tuple) -> str:
-        return f"((long) {self.expr(n[1])}.{'length' if self.tt(n[1]) == STRING else 'size'}())"
+        if self.tt(n[1]) == STRING:
+            return f"_babel_len({self.expr(n[1])})"
+        return f"((long) {self.expr(n[1])}.size())"
 
     def x_range(self, n: tuple) -> str:
         step = self.expr(n[3]) if n[3] is not None else "1"
@@ -301,7 +305,7 @@ class JavaEmitter(CLike):
     def x_index(self, n: tuple) -> str:
         bt = self.tt(n[1])
         if bt == STRING:
-            return f"String.valueOf({self.expr(n[1])}.charAt((int) ({self.expr(n[2])})))"
+            return f"_babel_char({self.expr(n[1])}, {self.expr(n[2])})"
         elem = bt[1]
         cast = {INT: "(long) ", FLOAT: "(double) ", BOOL: "(boolean) "}.get(elem, "")
         return f"({cast}{self.expr(n[1])}.get((int) ({self.expr(n[2])})))"
@@ -329,6 +333,12 @@ class JavaEmitter(CLike):
     def contains(self, seq: str, seq_type: Any, item: str) -> str:
         return f"{seq}.contains({item})"
 
+    def str_contains(self, text: str, part: str) -> str:
+        return f"{text}.contains({part})"
+
+    def list_eq(self, left: tuple, right: tuple) -> str:
+        return f"{self.expr(left)}.equals({self.expr(right)})"
+
     def mod(self, a: str, lt: Any, b: str, rt: Any) -> str:
         if lt == INT and rt == INT:
             return f"Math.floorMod({a}, {b})"
@@ -348,7 +358,7 @@ class JavaEmitter(CLike):
         if fname == "MEM_SET":
             return f"MEM_SET({a[0]}, {a[1]}, {a[2]})"
         if fname in ("MEM_LEN", "len"):
-            return f"((long) {a[0]}.{'length' if self.tt(args[0]) == STRING else 'size'}())"
+            return self.x_len(("len", args[0]))
         if fname in ("abs", "min", "max"):
             return f"Math.{fname}({', '.join(a)})"
         return super().call_builtin(fname, args)
@@ -460,6 +470,16 @@ class CppEmitter(CLike):
                 "    return s + \"]\";",
                 "}",
             ],
+            "_babel_len": ["long long _babel_len(const std::string& s) { long long n = 0; for (unsigned char c : s) { if ((c & 0xC0) != 0x80) { n++; } } return n; }"],
+            "_babel_char": [
+                "std::string _babel_char(const std::string& s, long long i) {",
+                "    size_t p = 0;",
+                "    for (long long n = -1; p < s.size(); p++) { if (((unsigned char) s[p] & 0xC0) != 0x80 && ++n == i) { break; } }",
+                "    size_t q = p + 1;",
+                "    while (q < s.size() && ((unsigned char) s[q] & 0xC0) == 0x80) { q++; }",
+                "    return s.substr(p, q - p);",
+                "}",
+            ],
             "_babel_mod": [
                 "long long _babel_mod(long long a, long long b) { return ((a % b) + b) % b; }",
                 "double _babel_mod(double a, double b) { return a - b * std::floor(a / b); }",
@@ -475,8 +495,16 @@ class CppEmitter(CLike):
             ],
             "MEM_NEW": ["std::shared_ptr<std::vector<long long>> MEM_NEW(long long size) { return std::make_shared<std::vector<long long>>(size, 0); }"],
             "MEM_SET": ["long long MEM_SET(const std::shared_ptr<std::vector<long long>>& b, long long i, long long v) { (*b)[i] = v; return v; }"],
+            "_babel_eq": [
+                "template <class T> bool _babel_eq(const T& a, const T& b) { return a == b; }",
+                "template <class T> bool _babel_eq(const std::shared_ptr<std::vector<T>>& a, const std::shared_ptr<std::vector<T>>& b) {",
+                "    if (a->size() != b->size()) { return false; }",
+                "    for (size_t i = 0; i < a->size(); i++) { if (!_babel_eq(T((*a)[i]), T((*b)[i]))) { return false; } }",
+                "    return true;",
+                "}",
+            ],
             "_babel_contains": [
-                "template <class T> bool _babel_contains(const std::shared_ptr<std::vector<T>>& v, const T& x) { return std::find(v->begin(), v->end(), x) != v->end(); }",
+                "template <class T> bool _babel_contains(const std::shared_ptr<std::vector<T>>& v, const T& x) { for (const auto& e : *v) { if (_babel_eq(e, x)) { return true; } } return false; }",
             ],
         }
 
@@ -524,7 +552,7 @@ class CppEmitter(CLike):
         value = tree(s.expr)
         bt = self.tt(base)
         elem = bt[1] if is_list(bt) else INT
-        self.w(f"(*{self.expr(base)})[{self.expr(tree(s.index))}] = {self.val(value, elem)};")
+        self.w(f"{self.expr(base)}->at({self.expr(tree(s.index))}) = {self.val(value, elem)};")
 
     def s_AppendStmt(self, s: Any) -> None:
         value = tree(s.expr)
@@ -570,7 +598,7 @@ class CppEmitter(CLike):
 
     def x_len(self, n: tuple) -> str:
         if self.tt(n[1]) == STRING:
-            return f"((long long) {self.expr(n[1])}.size())"
+            return f"_babel_len({self.expr(n[1])})"
         return f"((long long) {self.expr(n[1])}->size())"
 
     def x_range(self, n: tuple) -> str:
@@ -579,8 +607,8 @@ class CppEmitter(CLike):
 
     def x_index(self, n: tuple) -> str:
         if self.tt(n[1]) == STRING:
-            return f"std::string(1, {self.expr(n[1])}[{self.expr(n[2])}])"
-        return f"(*{self.expr(n[1])})[{self.expr(n[2])}]"
+            return f"_babel_char({self.expr(n[1])}, {self.expr(n[2])})"
+        return f"{self.expr(n[1])}->at({self.expr(n[2])})"
 
     def x_new(self, n: tuple) -> str:
         cls = self.ty.classes[n[1]]
@@ -601,7 +629,10 @@ class CppEmitter(CLike):
         return "(" + " + ".join(code if t == STRING else self.show(code, t) for code, t in parts) + ")"
 
     def contains(self, seq: str, seq_type: Any, item: str) -> str:
-        return f"_babel_contains({seq}, {self.tn(seq_type[1])}({item}))"
+        return f"_babel_contains({seq}, static_cast<{self.tn(seq_type[1])}>({item}))"
+
+    def str_contains(self, text: str, part: str) -> str:
+        return f"({text}.find({part}) != std::string::npos)"
 
     def mod(self, a: str, lt: Any, b: str, rt: Any) -> str:
         if lt == INT and rt == INT:
@@ -618,7 +649,7 @@ class CppEmitter(CLike):
         if fname == "MEM_NEW":
             return f"MEM_NEW({a[0]})"
         if fname == "MEM_GET":
-            return f"(*{a[0]})[{a[1]}]"
+            return f"{a[0]}->at({a[1]})"
         if fname == "MEM_SET":
             return f"MEM_SET({a[0]}, {a[1]}, {a[2]})"
         if fname in ("MEM_LEN", "len"):
@@ -664,7 +695,17 @@ _C_HELPERS: dict[str, list[str]] = {
         "    return _babel_dup(buf);",
         "}",
     ],
-    "_babel_char": ["static char* _babel_char(const char* s, long long i) { char buf[2] = { s[i], 0 }; return _babel_dup(buf); }"],
+    "_babel_len": ["static long long _babel_len(const char* s) { long long n = 0; for (; *s; s++) { if (((unsigned char) *s & 0xC0) != 0x80) { n++; } } return n; }"],
+    "_babel_char": [
+        "static char* _babel_char(const char* s, long long i) {",
+        "    long long n = -1;",
+        "    for (; *s; s++) { if (((unsigned char) *s & 0xC0) != 0x80 && ++n == i) { break; } }",
+        "    char buf[8] = { 0 };",
+        "    int k = 0;",
+        "    do { buf[k++] = *s++; } while (k < 4 && ((unsigned char) *s & 0xC0) == 0x80);",
+        "    return _babel_dup(buf);",
+        "}",
+    ],
     "_babel_mod_i": ["static long long _babel_mod_i(long long a, long long b) { return ((a % b) + b) % b; }"],
     "_babel_mod_d": ["static double _babel_mod_d(double a, double b) { return a - b * floor(a / b); }"],
     "BABEL_EQ": ["#define BABEL_EQ(a, b) ((a) == (b))"],
@@ -681,6 +722,8 @@ _C_HELPERS: dict[str, list[str]] = {
         "    } \\",
         "    static Name* Name##_from(T* items, int n) { Name* l = Name##_new(); for (int i = 0; i < n; i++) { Name##_push(l, items[i]); } return l; } \\",
         "    static bool Name##_has(Name* l, T x) { for (int i = 0; i < l->len; i++) { if (EQ(l->data[i], x)) { return true; } } return false; } \\",
+        "    static T* Name##_at(Name* l, long long i) { if (i < 0 || i >= l->len) { fprintf(stderr, \"list position %lld is out of range\\n\", i); exit(1); } return &l->data[i]; } \\",
+        "    static bool Name##_eq(Name* a, Name* b) { if (a->len != b->len) { return false; } for (int i = 0; i < a->len; i++) { if (!EQ(a->data[i], b->data[i])) { return false; } } return true; } \\",
         "    static char* _babel_text_##Name(Name* l) { \\",
         '        char* out = _babel_dup("["); \\',
         "        for (int i = 0; i < l->len; i++) { \\",
@@ -703,7 +746,7 @@ _C_RANGE_HELPERS: dict[str, list[str]] = {
         "}",
     ],
     "MEM_NEW": ["static List_int* MEM_NEW(long long n) { List_int* l = List_int_new(); for (long long i = 0; i < n; i++) { List_int_push(l, 0); } return l; }"],
-    "MEM_SET": ["static long long MEM_SET(List_int* b, long long i, long long v) { b->data[i] = v; return v; }"],
+    "MEM_SET": ["static long long MEM_SET(List_int* b, long long i, long long v) { *List_int_at(b, i) = v; return v; }"],
 }
 
 
@@ -742,7 +785,7 @@ class CEmitter(CLike):
             name, text, eq = "List_str", "BABEL_STR_TEXT", "BABEL_STR_EQ"
         elif is_list(elem):
             inner = self.lname(elem)
-            name, text, eq = f"List_of_{inner[5:]}", f"_babel_text_{inner}", "BABEL_EQ"
+            name, text, eq = f"List_of_{inner[5:]}", f"_babel_text_{inner}", f"{inner}_eq"
         elif is_obj(elem):
             name, text, eq = f"List_{elem[1]}", "BABEL_OBJ_TEXT", "BABEL_EQ"
         else:
@@ -888,7 +931,7 @@ class CEmitter(CLike):
         value = tree(s.expr)
         bt = self.tt(base)
         elem = bt[1] if is_list(bt) else INT
-        self.w(f"{self.expr(base)}->data[{self.expr(tree(s.index))}] = {self.val(value, elem)};")
+        self.w(f"*{self.lname(bt)}_at({self.expr(base)}, {self.expr(tree(s.index))}) = {self.val(value, elem)};")
 
     def s_AppendStmt(self, s: Any) -> None:
         value = tree(s.expr)
@@ -926,6 +969,9 @@ class CEmitter(CLike):
             return f"(double)({code})"
         return code
 
+    def x_num(self, n: tuple) -> str:
+        return f"{n[1]}LL" if isinstance(n[1], int) else repr(n[1])
+
     def x_list(self, n: tuple) -> str:
         t = self.tt(n)
         if not n[1]:
@@ -936,7 +982,7 @@ class CEmitter(CLike):
 
     def x_len(self, n: tuple) -> str:
         if self.tt(n[1]) == STRING:
-            return f"((long long) strlen({self.expr(n[1])}))"
+            return f"_babel_len({self.expr(n[1])})"
         return f"({self.expr(n[1])}->len)"
 
     def x_range(self, n: tuple) -> str:
@@ -947,7 +993,7 @@ class CEmitter(CLike):
     def x_index(self, n: tuple) -> str:
         if self.tt(n[1]) == STRING:
             return f"_babel_char({self.expr(n[1])}, {self.expr(n[2])})"
-        return f"{self.expr(n[1])}->data[{self.expr(n[2])}]"
+        return f"(*{self.lname(self.tt(n[1]))}_at({self.expr(n[1])}, {self.expr(n[2])}))"
 
     def x_new(self, n: tuple) -> str:
         cls = self.ty.classes[n[1]]
@@ -980,6 +1026,12 @@ class CEmitter(CLike):
     def contains(self, seq: str, seq_type: Any, item: str) -> str:
         return f"{self.lname(seq_type)}_has({seq}, {item})"
 
+    def str_contains(self, text: str, part: str) -> str:
+        return f"(strstr({text}, {part}) != NULL)"
+
+    def list_eq(self, left: tuple, right: tuple) -> str:
+        return f"{self.lname(self.tt(left))}_eq({self.expr(left)}, {self.expr(right)})"
+
     def mod(self, a: str, lt: Any, b: str, rt: Any) -> str:
         if lt == INT and rt == INT:
             return f"_babel_mod_i({a}, {b})"
@@ -996,7 +1048,7 @@ class CEmitter(CLike):
             self.lname(("list", INT))
             return f"MEM_NEW({a[0]})"
         if fname == "MEM_GET":
-            return f"{a[0]}->data[{a[1]}]"
+            return f"(*List_int_at({a[0]}, {a[1]}))"
         if fname == "MEM_SET":
             return f"MEM_SET({a[0]}, {a[1]}, {a[2]})"
         if fname in ("MEM_LEN", "len"):

@@ -1,0 +1,6 @@
+total = 10
+function f(n)
+    total = n * 2
+    return total
+print f(3)
+print total

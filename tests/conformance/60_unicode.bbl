@@ -1,0 +1,6 @@
+s = "héllo ✓"
+print s
+print LENGTH OF s
+print s[1]
+for each w in ["ñ", "日本"]
+    print w + "!"

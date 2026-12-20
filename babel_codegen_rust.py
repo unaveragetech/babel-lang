@@ -341,7 +341,7 @@ class RustEmitter(Emitter):
 
     def x_len(self, n: tuple) -> str:
         if self.tt(n[1]) == STRING:
-            return f"({self.expr(n[1])}.len() as i64)"
+            return f"({self.expr(n[1])}.chars().count() as i64)"
         return f"({self.rc(n[1])}.borrow().len() as i64)"
 
     def x_range(self, n: tuple) -> str:
@@ -377,7 +377,7 @@ class RustEmitter(Emitter):
 
     def power(self, a: str, lt: Any, b: str, rt: Any) -> str:
         if lt == INT and rt == INT:
-            return f"(({a}).pow(({b}) as u32))"
+            return f"((({a}) as i64).pow(({b}) as u32))"
         return f"((({a}) as f64).powf(({b}) as f64))"
 
     def concat(self, parts: list) -> str:
@@ -388,7 +388,7 @@ class RustEmitter(Emitter):
         if op in ("in", "not in"):
             return super().compare(op, left, right)
         lt = self.tt(left)
-        if (is_list(lt) or is_obj(lt)) and op in ("==", "!="):
+        if is_obj(lt) and op in ("==", "!="):
             same = f"Rc::ptr_eq(&{self.rc(left)}, &{self.rc(right)})"
             return same if op == "==" else f"(!{same})"
         a, b = self.expr(left), self.expr(right)
@@ -397,6 +397,12 @@ class RustEmitter(Emitter):
 
     def contains(self, seq: str, seq_type: Any, item: str) -> str:
         return f"{seq}.borrow().contains(&{item})"
+
+    def str_contains(self, text: str, part: str) -> str:
+        return f"{text}.contains({part}.as_str())"
+
+    def list_eq(self, left: tuple, right: tuple) -> str:
+        return f"({self.expr(left)} == {self.expr(right)})"
 
     def lend(self, codes: list[str], build) -> str:
         """Evaluate arguments into temporaries first, so a borrow of `db[i]` has ended

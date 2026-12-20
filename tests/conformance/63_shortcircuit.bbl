@@ -1,0 +1,12 @@
+function loud(x)
+    print "called"
+    return x
+if false and loud(true)
+    print "no"
+if true or loud(true)
+    print "yes"
+xs = [1]
+i = 5
+if i < LENGTH OF xs and xs[i] > 0
+    print "no"
+print "ok"

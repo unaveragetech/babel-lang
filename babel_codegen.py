@@ -224,8 +224,15 @@ class Emitter:
 
     def compare(self, op: str, left: tuple, right: tuple) -> str:
         if op in ("in", "not in"):
-            code = self.contains(self.expr(right), self.tt(right), self.expr(left))
+            rt = self.tt(right)
+            if rt == STRING:
+                code = self.str_contains(self.expr(right), self.expr(left))
+            else:
+                code = self.contains(self.expr(right), rt, self.expr(left))
             return code if op == "in" else f"(!{code})"
+        if op in ("==", "!=") and is_list(self.tt(left)):
+            code = self.list_eq(left, right)
+            return code if op == "==" else f"(!{code})"
         return f"({self.expr(left)} {self.cmp_op(op)} {self.expr(right)})"
 
     def cmp_op(self, op: str) -> str:
@@ -234,9 +241,17 @@ class Emitter:
     def contains(self, seq: str, seq_type: Any, item: str) -> str:
         raise CodegenError("IN is not supported on this target")
 
+    def str_contains(self, text: str, part: str) -> str:
+        return f"{text}.includes({part})"
+
+    def list_eq(self, left: tuple, right: tuple) -> str:
+        return f"_babel_eq({self.expr(left)}, {self.expr(right)})"
+
     def x_bin(self, n: tuple) -> str:
         op, l, r = n[1], n[2], n[3]
         lt, rt = self.tt(l), self.tt(r)
+        if op == "**" and self.tt(n) == FLOAT:
+            rt = FLOAT  # 2 ** -1 is 0.5, so this power is done in decimals
         if op == "+" and (lt == STRING or rt == STRING):
             return self.concat([(self.expr(l), lt), (self.expr(r), rt)])
         a, b = self.expr(l), self.expr(r)
@@ -398,6 +413,12 @@ class JsEmitter(Emitter):
                 "    return String(value);",
                 "}",
             ],
+            "_babel_eq": [
+                f"function _babel_eq(a{a}, b{a}){': boolean' if self.typed else ''} {{",
+                "    if (Array.isArray(a) && Array.isArray(b)) { return a.length === b.length && a.every((v, i) => _babel_eq(v, b[i])); }",
+                "    return a === b;",
+                "}",
+            ],
             "_babel_mod": [f"function _babel_mod(a{n}, b{n}){n} {{ return ((a % b) + b) % b; }}"],
             "_babel_range": [
                 f"function _babel_range(start{n}, end{n}, step{n} = 1){nl} {{",
@@ -527,6 +548,8 @@ class JsEmitter(Emitter):
         return "[" + ", ".join(self.expr(e) for e in n[1]) + "]"
 
     def x_len(self, n: tuple) -> str:
+        if self.tt(n[1]) == STRING:
+            return f"Array.from({self.expr(n[1])}).length"
         return f"{self.expr(n[1])}.length"
 
     def x_range(self, n: tuple) -> str:
@@ -534,6 +557,8 @@ class JsEmitter(Emitter):
         return f"_babel_range({self.expr(n[1])}, {self.expr(n[2])}, {step})"
 
     def x_index(self, n: tuple) -> str:
+        if self.tt(n[1]) == STRING:
+            return f"Array.from({self.expr(n[1])})[{self.expr(n[2])}]"
         return f"{self.expr(n[1])}[{self.expr(n[2])}]"
 
     def x_new(self, n: tuple) -> str:
@@ -546,6 +571,8 @@ class JsEmitter(Emitter):
         return {"==": "===", "!=": "!=="}.get(op, op)
 
     def contains(self, seq: str, seq_type: Any, item: str) -> str:
+        if is_list(seq_type[1]):
+            return f"{seq}.some((v) => _babel_eq(v, {item}))"
         return f"{seq}.includes({item})"
 
     def concat(self, parts: list) -> str:

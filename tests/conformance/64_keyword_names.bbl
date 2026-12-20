@@ -1,0 +1,7 @@
+class_ = 1
+new = 2
+type = 3
+match = 4
+var = 5
+int = 6
+print class_ + new + type + match + var + int

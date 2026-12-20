@@ -1,0 +1,5 @@
+a = [1, 2]
+b = [1, 2]
+print a = b
+print 2 in a
+print 3 not in a
