@@ -2726,7 +2726,9 @@ def _sanitizer_flags() -> list[str]:
 def _compile_native_source(commands: list[list[str]], exe: str, lang_name: str) -> bool:
     if os.environ.get("BABEL_SANITIZE"):
         os.environ.setdefault("ASAN_OPTIONS", "detect_leaks=0")  # generated programs never free
-    commands = [command + _sanitizer_flags() for command in commands]
+    # Linux keeps the maths library separate, so C programs that use floor/pow need -lm.
+    libs = [] if os.name == "nt" or lang_name != "C" else ["-lm"]
+    commands = [command + _sanitizer_flags() + libs for command in commands]
     for command in commands:
         source_dir = str(Path(command[1]).resolve().parent) if len(command) > 1 else None
         compile_proc = _run_command(command, cwd=source_dir)
