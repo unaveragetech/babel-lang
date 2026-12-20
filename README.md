@@ -74,7 +74,7 @@ python babel_interpreter.py examples/04_grades.bbl rust     # write output.rs
 python babel_interpreter.py examples/04_grades.bbl check    # look for mistakes
 ```
 
-There is also a small browser IDE (`python start_ide.py`) if you prefer clicking to typing.
+There is also a small browser IDE if you prefer clicking to typing: `pip install -r requirements-ide.txt`, then `python start_ide.py`.
 
 ---
 

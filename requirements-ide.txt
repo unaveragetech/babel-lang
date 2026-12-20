@@ -1,0 +1,3 @@
+# only needed for the browser IDE: python start_ide.py
+flask>=3
+flask-cors>=4
