@@ -194,7 +194,9 @@ class JavaEmitter(CLike):
                 "}",
             ],
             "_babel_len": ["static long _babel_len(String s) { return s.codePointCount(0, s.length()); }"],
-            "_babel_char": ["static String _babel_char(String s, long i) { return new String(Character.toChars(s.codePointAt(s.offsetByCodePoints(0, (int) i)))); }"],
+            "_babel_char": ["static String _babel_char(String s, long i) { if (i < 0) { i += s.codePointCount(0, s.length()); } return new String(Character.toChars(s.codePointAt(s.offsetByCodePoints(0, (int) i)))); }"],
+            "_babel_get": ["static <T> T _babel_get(ArrayList<T> l, long i) { return l.get((int) (i < 0 ? l.size() + i : i)); }"],
+            "_babel_set": ["static <T> void _babel_set(ArrayList<T> l, long i, T v) { l.set((int) (i < 0 ? l.size() + i : i), v); }"],
             "_babel_fmod": ["static double _babel_fmod(double a, double b) { return a - b * Math.floor(a / b); }"],
             "_babel_range": [
                 "static ArrayList<Long> _babel_range(long start, long end, long step) {",
@@ -251,7 +253,7 @@ class JavaEmitter(CLike):
         bt = self.tt(base)
         value = tree(s.expr)
         elem = bt[1] if is_list(bt) else INT
-        self.w(f"{self.expr(base)}.set((int) ({self.expr(tree(s.index))}), {self.val(value, elem)});")
+        self.w(f"_babel_set({self.expr(base)}, {self.expr(tree(s.index))}, {self.val(value, elem)});")
 
     def s_AppendStmt(self, s: Any) -> None:
         value = tree(s.expr)
@@ -308,7 +310,7 @@ class JavaEmitter(CLike):
             return f"_babel_char({self.expr(n[1])}, {self.expr(n[2])})"
         elem = bt[1]
         cast = {INT: "(long) ", FLOAT: "(double) ", BOOL: "(boolean) "}.get(elem, "")
-        return f"({cast}{self.expr(n[1])}.get((int) ({self.expr(n[2])})))"
+        return f"({cast}_babel_get({self.expr(n[1])}, {self.expr(n[2])}))"
 
     def x_new(self, n: tuple) -> str:
         cls = self.ty.classes[n[1]]
@@ -473,6 +475,7 @@ class CppEmitter(CLike):
             "_babel_len": ["long long _babel_len(const std::string& s) { long long n = 0; for (unsigned char c : s) { if ((c & 0xC0) != 0x80) { n++; } } return n; }"],
             "_babel_char": [
                 "std::string _babel_char(const std::string& s, long long i) {",
+                "    if (i < 0) { for (unsigned char c : s) { if ((c & 0xC0) != 0x80) { i++; } } }",
                 "    size_t p = 0;",
                 "    for (long long n = -1; p < s.size(); p++) { if (((unsigned char) s[p] & 0xC0) != 0x80 && ++n == i) { break; } }",
                 "    size_t q = p + 1;",
@@ -495,6 +498,9 @@ class CppEmitter(CLike):
             ],
             "MEM_NEW": ["std::shared_ptr<std::vector<long long>> MEM_NEW(long long size) { return std::make_shared<std::vector<long long>>(size, 0); }"],
             "MEM_SET": ["long long MEM_SET(const std::shared_ptr<std::vector<long long>>& b, long long i, long long v) { (*b)[i] = v; return v; }"],
+            "_babel_at": [
+                "template <class T> typename std::vector<T>::reference _babel_at(const std::shared_ptr<std::vector<T>>& v, long long i) { return v->at(i < 0 ? (long long) v->size() + i : i); }",
+            ],
             "_babel_eq": [
                 "template <class T> bool _babel_eq(const T& a, const T& b) { return a == b; }",
                 "template <class T> bool _babel_eq(const std::shared_ptr<std::vector<T>>& a, const std::shared_ptr<std::vector<T>>& b) {",
@@ -552,7 +558,7 @@ class CppEmitter(CLike):
         value = tree(s.expr)
         bt = self.tt(base)
         elem = bt[1] if is_list(bt) else INT
-        self.w(f"{self.expr(base)}->at({self.expr(tree(s.index))}) = {self.val(value, elem)};")
+        self.w(f"_babel_at({self.expr(base)}, {self.expr(tree(s.index))}) = {self.val(value, elem)};")
 
     def s_AppendStmt(self, s: Any) -> None:
         value = tree(s.expr)
@@ -608,7 +614,7 @@ class CppEmitter(CLike):
     def x_index(self, n: tuple) -> str:
         if self.tt(n[1]) == STRING:
             return f"_babel_char({self.expr(n[1])}, {self.expr(n[2])})"
-        return f"{self.expr(n[1])}->at({self.expr(n[2])})"
+        return f"_babel_at({self.expr(n[1])}, {self.expr(n[2])})"
 
     def x_new(self, n: tuple) -> str:
         cls = self.ty.classes[n[1]]
@@ -698,6 +704,7 @@ _C_HELPERS: dict[str, list[str]] = {
     "_babel_len": ["static long long _babel_len(const char* s) { long long n = 0; for (; *s; s++) { if (((unsigned char) *s & 0xC0) != 0x80) { n++; } } return n; }"],
     "_babel_char": [
         "static char* _babel_char(const char* s, long long i) {",
+        "    if (i < 0) { for (const char* c = s; *c; c++) { if (((unsigned char) *c & 0xC0) != 0x80) { i++; } } }",
         "    long long n = -1;",
         "    for (; *s; s++) { if (((unsigned char) *s & 0xC0) != 0x80 && ++n == i) { break; } }",
         "    char buf[8] = { 0 };",
@@ -722,7 +729,7 @@ _C_HELPERS: dict[str, list[str]] = {
         "    } \\",
         "    static Name* Name##_from(T* items, int n) { Name* l = Name##_new(); for (int i = 0; i < n; i++) { Name##_push(l, items[i]); } return l; } \\",
         "    static bool Name##_has(Name* l, T x) { for (int i = 0; i < l->len; i++) { if (EQ(l->data[i], x)) { return true; } } return false; } \\",
-        "    static T* Name##_at(Name* l, long long i) { if (i < 0 || i >= l->len) { fprintf(stderr, \"list position %lld is out of range\\n\", i); exit(1); } return &l->data[i]; } \\",
+        "    static T* Name##_at(Name* l, long long i) { if (i < 0) { i += l->len; } if (i < 0 || i >= l->len) { fprintf(stderr, \"list position %lld is out of range\\n\", i); exit(1); } return &l->data[i]; } \\",
         "    static bool Name##_eq(Name* a, Name* b) { if (a->len != b->len) { return false; } for (int i = 0; i < a->len; i++) { if (!EQ(a->data[i], b->data[i])) { return false; } } return true; } \\",
         "    static char* _babel_text_##Name(Name* l) { \\",
         '        char* out = _babel_dup("["); \\',

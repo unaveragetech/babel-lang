@@ -28,6 +28,6 @@ Your final research report (BabelSQL, FastDB, the graphics and ray-tracing exper
 ## Still open
 
 - Compiled targets do not check for integer overflow.
-- Negative list positions, division by zero and out-of-range access do not behave identically on every target (see [the Blue Paper](BLUE_PAPER.md), section 6).
+- Division by zero and out-of-range access do not behave identically on every target (see [the Blue Paper](BLUE_PAPER.md), section 6).
 - The fuzzer covers whole numbers, lists, text joining, `if` and `for`; not functions or classes.
 - The BabelSQL durability and query-breadth roadmap is application work outside this compiler repo.

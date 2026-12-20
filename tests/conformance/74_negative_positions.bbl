@@ -1,0 +1,20 @@
+COMMENT A negative position counts from the end, on every target
+xs = [10, 20, 30]
+print xs[-1]
+print xs[-3]
+i = -2
+print xs[i]
+SET xs[-1] TO 99
+SET xs[i] TO xs[-1] + 1
+print xs
+grid = [[1, 2], [3, 4]]
+print grid[-1][-1]
+SET grid[-1][0] TO 7
+print grid
+words = ["a", "b"]
+print words[-1]
+s = "héllo"
+print s[-1] + s[-4]
+function last(v)
+    return v[-1]
+print last(xs)

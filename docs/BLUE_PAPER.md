@@ -109,7 +109,7 @@ repeat 3 times        (a counted loop you don't have to name)
 
 **Newcomer:** Who is right when they disagree?
 
-**Builder:** The interpreter. It is the definition. A target that disagrees has a bug. There are 73 small programs in the conformance suite, plus a generator that writes random ones (`python tools/fuzz.py`) and compares all seven routes.
+**Builder:** The interpreter. It is the definition. A target that disagrees has a bug. There are 75 small programs in the conformance suite, plus a generator that writes random ones (`python tools/fuzz.py`) and compares all seven routes.
 
 ## 5. "Are lists copied when I pass them around?"
 
@@ -145,11 +145,11 @@ This is the part most language tours skip.
 
 **Newcomer:** Reading past the end of a list?
 
-**Builder:** The interpreter, C and C++ stop with an error, and Java and Rust stop on their own. JavaScript and TypeScript hand back "undefined" and keep going.
+**Builder:** The interpreter, C and C++ stop with an error, and Java and Rust stop on their own. JavaScript and TypeScript stop too, except when the position is written as a plain number such as `xs[7]`, where they hand back "undefined" and keep going.
 
 **Newcomer:** `xs[-1]`?
 
-**Builder:** Be careful. The interpreter and Python give the last item, as Python does. The other targets do not. Treat negative positions as not part of Babel until we decide.
+**Builder:** The last item, on every target. `-2` is the one before it, and it works for writing (`SET xs[-1] TO 9`) and for text. It reads the way people talk: "the last one".
 
 **Newcomer:** Emoji and accented letters?
 
@@ -179,7 +179,6 @@ This is the part most language tours skip.
 
 **Builder:** Honest list:
 
-- negative positions: allow them everywhere, or reject them everywhere;
 - what division by zero and out-of-range access should do on every target;
 - whether true/false should be usable as numbers;
 - standard input and files, which don't exist yet;

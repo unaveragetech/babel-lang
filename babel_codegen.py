@@ -419,6 +419,20 @@ class JsEmitter(Emitter):
                 "    return a === b;",
                 "}",
             ],
+            "_babel_at": [
+                f"function _babel_at{'<T>' if self.typed else ''}(list{': T[]' if self.typed else ''}, i{n}){': T' if self.typed else ''} {{",
+                "    const k = i < 0 ? list.length + i : i;",
+                "    if (k < 0 || k >= list.length) { throw new Error('list position ' + i + ' is out of range'); }",
+                "    return list[k];",
+                "}",
+            ],
+            "_babel_put": [
+                f"function _babel_put{'<T>' if self.typed else ''}(list{': T[]' if self.typed else ''}, i{n}, value{': T' if self.typed else ''}){': void' if self.typed else ''} {{",
+                "    const k = i < 0 ? list.length + i : i;",
+                "    if (k < 0 || k >= list.length) { throw new Error('list position ' + i + ' is out of range'); }",
+                "    list[k] = value;",
+                "}",
+            ],
             "_babel_mod": [f"function _babel_mod(a{n}, b{n}){n} {{ return ((a % b) + b) % b; }}"],
             "_babel_range": [
                 f"function _babel_range(start{n}, end{n}, step{n} = 1){nl} {{",
@@ -501,7 +515,11 @@ class JsEmitter(Emitter):
         self.w(f"{self.place(s.target)} = {self.expr(tree(s.expr))};")
 
     def s_SetIndexStmt(self, s: Any) -> None:
-        self.w(f"{self.place(s.name)}[{self.expr(tree(s.index))}] = {self.expr(tree(s.expr))};")
+        index = tree(s.index)
+        if self.plain_index(index):
+            self.w(f"{self.place(s.name)}[{self.expr(index)}] = {self.expr(tree(s.expr))};")
+        else:
+            self.w(f"_babel_put({self.place(s.name)}, {self.expr(index)}, {self.expr(tree(s.expr))});")
 
     def s_AddStmt(self, s: Any) -> None:
         self.w(f"{self.name(s.name)} += {self.expr(tree(s.expr))};")
@@ -557,9 +575,17 @@ class JsEmitter(Emitter):
         return f"_babel_range({self.expr(n[1])}, {self.expr(n[2])}, {step})"
 
     def x_index(self, n: tuple) -> str:
+        base = self.expr(n[1])
         if self.tt(n[1]) == STRING:
-            return f"Array.from({self.expr(n[1])})[{self.expr(n[2])}]"
-        return f"{self.expr(n[1])}[{self.expr(n[2])}]"
+            base = f"Array.from({base})"
+        if self.plain_index(n[2]):
+            return f"{base}[{self.expr(n[2])}]"
+        return f"_babel_at({base}, {self.expr(n[2])})"
+
+    @staticmethod
+    def plain_index(node: tuple) -> bool:
+        """A position written as a number (never negative: -1 parses as a minus sign)."""
+        return node[0] == "num"
 
     def x_new(self, n: tuple) -> str:
         return f"new {n[1]}({', '.join(self.expr(a) for a in n[2])})"

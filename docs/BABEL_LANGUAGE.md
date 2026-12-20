@@ -367,7 +367,7 @@ python babel_interpreter.py tests/bbl/test.bbl python --full-runtime-helpers
 - Lists and objects are shared references on every target (as in Python): passing one to a function, or assigning it to another variable, shares it, so a change is seen everywhere. Rust uses `Rc<RefCell<..>>`, C++ `std::shared_ptr`, C heap pointers.
 - `c` and `cpp` compile with `gcc`/`g++`, falling back to `clang`/`clang++`.
 - Only the runtime helpers a program uses are emitted, on every target.
-- Whole numbers are 64-bit. `LENGTH OF` and indexing on text count characters. `=` on two lists compares their contents. Edge cases that still differ between targets are listed in [the Blue Paper](BLUE_PAPER.md).
+- Whole numbers are 64-bit. `LENGTH OF` and indexing on text count characters. `=` on two lists compares their contents. A negative position counts from the end (`xs[-1]` is the last item). Edge cases that still differ between targets are listed in [the Blue Paper](BLUE_PAPER.md).
 - Runtime-only features (`IMPORT`, `ADDRESS OF`, `DEREF`) are rejected for non-Python targets.
 - Explicit types improve cross-target generation, especially for strings, arrays, and function signatures.
 

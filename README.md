@@ -7,7 +7,7 @@
   <a href="LICENSE"><img alt="License: SDUC 1.1" src="https://img.shields.io/badge/license-SDUC%201.1-6d28d9"></a>
   <img alt="Python 3" src="https://img.shields.io/badge/runs%20on-Python%203-3776ab?logo=python&logoColor=white">
   <img alt="7 targets" src="https://img.shields.io/badge/compiles%20to-7%20languages-2563eb">
-  <img alt="Conformance 70/70" src="https://img.shields.io/badge/conformance-70%2F70%20per%20target-16a34a">
+  <img alt="Conformance 72/72" src="https://img.shields.io/badge/conformance-72%2F72%20per%20target-16a34a">
   <img alt="Syntax: English-like" src="https://img.shields.io/badge/syntax-English--like-f59e0b">
   <a href="docs/BABEL_USER_GUIDE.md"><img alt="Docs" src="https://img.shields.io/badge/docs-read%20the%20guide-0ea5e9"></a>
 </p>
@@ -155,19 +155,19 @@ Most "compile to X" tools give you a rough translation and wish you luck. Babel 
 
 > **A Babel program means exactly one thing, and every target must agree with it.**
 
-So Babel keeps one reference answer (its own interpreter), and a **conformance suite** of 73 small programs that check every language, every day, against that answer. Division, text joining, negative remainders, how a list is printed, whether two variables share an object. All of it. Today:
+So Babel keeps one reference answer (its own interpreter), and a **conformance suite** of 75 small programs that check every language, every day, against that answer. Division, text joining, negative remainders, how a list is printed, whether two variables share an object. All of it. Today:
 
 | target | passes |
 |---|---|
-| Python | 73 / 73 |
-| JavaScript | 70 / 70 |
-| TypeScript | 70 / 70 |
-| Java | 70 / 70 |
-| Rust | 70 / 70 |
-| C | 70 / 70 |
-| C++ | 70 / 70 |
+| Python | 75 / 75 |
+| JavaScript | 72 / 72 |
+| TypeScript | 72 / 72 |
+| Java | 72 / 72 |
+| Rust | 72 / 72 |
+| C | 72 / 72 |
+| C++ | 72 / 72 |
 
-(Three of the 73 use Python-only features like pointers and dictionaries, so the other targets skip them.)
+(Three of the 75 use Python-only features like pointers and dictionaries, so the other targets skip them.)
 
 That is why writing Babel is calm. You describe the idea once; the details that differ between languages (how Rust wants ownership spelled, how C wants memory managed, what Java does with a decimal) are Babel's problem, not yours.
 

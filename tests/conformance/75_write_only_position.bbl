@@ -1,0 +1,6 @@
+COMMENT Writing by position without ever reading by position
+xs = [1, 2, 3]
+i = 1
+SET xs[i] TO 8
+SET xs[-1] TO 9
+print xs

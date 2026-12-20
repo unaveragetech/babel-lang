@@ -38,6 +38,20 @@ _SHOW = [
 
 _HELPERS: dict[str, list[str]] = {
     "Show": _SHOW,
+    "bat": [
+        "// list positions; a negative one counts from the end",
+        "trait At<T> { fn bat(&self, i: i64) -> &T; fn bat_mut(&mut self, i: i64) -> &mut T; }",
+        "impl<T> At<T> for Vec<T> {",
+        "    fn bat(&self, i: i64) -> &T { let k = if i < 0 { self.len() as i64 + i } else { i }; &self[k as usize] }",
+        "    fn bat_mut(&mut self, i: i64) -> &mut T { let k = if i < 0 { self.len() as i64 + i } else { i }; &mut self[k as usize] }",
+        "}",
+    ],
+    "_babel_char": [
+        "fn _babel_char(s: &str, i: i64) -> String {",
+        "    let k = if i < 0 { s.chars().count() as i64 + i } else { i };",
+        "    s.chars().nth(k as usize).expect(\"text position out of range\").to_string()",
+        "}",
+    ],
     "_babel_mod": ["fn _babel_mod(a: i64, b: i64) -> i64 { ((a % b) + b) % b }"],
     "_babel_fmod": ["fn _babel_fmod(a: f64, b: f64) -> f64 { a - b * (a / b).floor() }"],
     "_babel_range": [
@@ -131,7 +145,7 @@ class RustEmitter(Emitter):
         self.w("}")
         body = "\n".join(self.out).rstrip()
         head = ["#![allow(warnings)]", "use std::cell::RefCell;", "use std::rc::Rc;", ""]
-        used = body + ("\nShow" if "Show::show" in body else "")
+        used = body + ("\nShow" if "Show::show" in body else "") + ("\nbat" if ".bat_mut(" in body else "")
         helpers = self.gate(_HELPERS, used)
         return "\n".join(head + helpers + [""]) + "\n" + body + "\n"
 
@@ -220,7 +234,7 @@ class RustEmitter(Emitter):
         return f"{self.rc(n[1])}.borrow().{self.name(n[2])}"
 
     def element(self, n: tuple) -> str:
-        return f"{self.rc(n[1])}.borrow()[({self.expr(n[2])}) as usize]"
+        return f"(*{self.rc(n[1])}.borrow().bat({self.expr(n[2])}))"
 
     def expr(self, node: tuple) -> str:
         code = super().expr(node)
@@ -238,7 +252,7 @@ class RustEmitter(Emitter):
 
     def x_index(self, n: tuple) -> str:
         if self.tt(n[1]) == STRING:
-            return f"({self.expr(n[1])}.chars().nth(({self.expr(n[2])}) as usize).unwrap().to_string())"
+            return f"_babel_char(&{self.expr(n[1])}, {self.expr(n[2])})"
         return self.element(n)
 
     def coerce(self, code: str, src: Any, dst: Any) -> str:
@@ -279,7 +293,7 @@ class RustEmitter(Emitter):
         bt = self.tt(base)
         elem = bt[1] if is_list(bt) else INT
         i, v = self.tmp("i"), self.tmp("v")
-        self.w(f"{{ let {i} = {self.expr(tree(s.index))}; let {v} = {self.val(value, elem)}; {self.rc(base)}.borrow_mut()[{i} as usize] = {v}; }}")
+        self.w(f"{{ let {i} = {self.expr(tree(s.index))}; let {v} = {self.val(value, elem)}; *{self.rc(base)}.borrow_mut().bat_mut({i}) = {v}; }}")
 
     def s_AddStmt(self, s: Any) -> None:
         node = tree(s.expr)
