@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+from babel_toolchain import activate as _activate_toolchain, ensure_rust
+_activate_toolchain()
+
 import ast
 from dataclasses import dataclass, field
 from enum import Enum
@@ -2611,9 +2614,9 @@ def run_output_file_line_by_line(output_file: str, lang: str) -> int:
         cmd = [java, class_name]
         cwd = source_dir
     elif lang == "rust" or output_file.endswith(".rs"):
-        rustc = shutil.which("rustc")
+        rustc = shutil.which("rustc") or ensure_rust()
         if not rustc:
-            print("rustc not found. Rust execution skipped.")
+            print("rustc not found. Rust execution skipped. Run: python tools/get_rust.py")
             return 2
         exe = str(source_path.with_name(f"{source_path.stem}_rust.exe"))
         compile_proc = _run_command([rustc, str(source_path), "-o", exe], cwd=source_dir)

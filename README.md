@@ -245,7 +245,17 @@ python -m pytest tests -q
 python tools/conformance.py          # the matrix above
 ```
 
-The conformance run needs the compilers for the targets you want to check (Node, a JDK, Rust, gcc/g++). Targets whose tools aren't installed are skipped.
+The conformance run needs the compilers for the targets you want to check (Node, a JDK, gcc/g++). Targets whose tools aren't installed are skipped.
+
+### Rust comes with Babel
+
+You don't install Rust yourself. The first time you run a program with the `rust` target and no Rust is found, Babel fetches the official toolchain into its own `toolchain/` folder (about 170 MB, once). Nothing is installed system-wide and your `PATH` is untouched. To do it ahead of time:
+
+```powershell
+python tools/get_rust.py
+```
+
+The compiler is downloaded rather than stored in git because it is far larger than GitHub allows in a repo (the core library alone is over 100 MB). Set `BABEL_NO_DOWNLOAD=1` to turn the automatic download off.
 
 ## Honest limits
 

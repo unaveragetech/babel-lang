@@ -24,3 +24,6 @@ artifacts/
 eslint_security_results.txt
 test_script.py
 *.exe
+
+# bundled toolchain (downloaded by tools/get_rust.py)
+toolchain/
