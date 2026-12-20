@@ -65,6 +65,12 @@ class Emitter:
     def has_text(self, token: str) -> bool:
         return any(token in line for line in self.out)
 
+    _tmp_count = 0
+
+    def tmp(self, prefix: str) -> str:
+        self._tmp_count += 1
+        return f"_{prefix}{self._tmp_count}"
+
     def gate(self, helpers: dict[str, list[str]], body: str) -> list[str]:
         """The helper definitions (in declared order) that the program text actually uses."""
         needed: list[str] = []
@@ -356,7 +362,7 @@ class JsEmitter(Emitter):
             self.w()
         self.scope = self.ty.main
         for name, t in self.ty.main.vars.items():
-            if name not in self.ty.main.loop_vars:
+            if not self.ty.main.owns_loop_var(name):
                 self.w(f"let {self.name(name)}{self.ann(t)} = {self.default(t)};")
         self.block(self.top_level())
         body = "\n".join(self.out).rstrip()
@@ -423,7 +429,7 @@ class JsEmitter(Emitter):
     def locals_of(self, info: FuncInfo) -> None:
         params = {p[0] for p in info.params}
         for name, t in info.vars.items():
-            if name in params or name in info.loop_vars or name == "self":
+            if name in params or info.owns_loop_var(name) or name == "self":
                 continue
             self.w(f"let {self.name(name)}{self.ann(t)} = {self.default(t)};")
 
@@ -501,9 +507,16 @@ class JsEmitter(Emitter):
             start, end, step = parts
             cmp = "<=" if step > 0 else ">="
             inc = f"{var} += {step}" if step > 0 else f"{var} -= {-step}"
-            self.w(f"for (let {var} = {self.expr(start)}; {var} {cmp} {self.expr(end)}; {inc}) {{")
+            if self.scope.owns_loop_var(s.var):
+                self.w(f"for (let {var} = {self.expr(start)}; {var} {cmp} {self.expr(end)}; {inc}) {{")
+            else:
+                t = self.tmp("n")
+                inc = inc.replace(var, t, 1)
+                self.w(f"for (let {t} = {self.expr(start)}; {t} {cmp} {self.expr(end)}; {inc}) {{")
+                self.w(f"    {var} = {t};")
         else:
-            self.w(f"for (const {var} of {self.expr(it)}) {{")
+            kw = "const " if self.scope.owns_loop_var(s.var) else ""
+            self.w(f"for ({kw}{var} of {self.expr(it)}) {{")
         self.level += 1
         self.block(s.body)
         self.level -= 1

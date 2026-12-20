@@ -1,0 +1,8 @@
+COMMENT Report P1: variables called end/length, LENGTH OF in the middle of an expression
+xs = [5, 6, 7]
+end = LENGTH OF xs - 1
+length = LENGTH OF xs + 1
+print end
+print length
+print (LENGTH OF xs) * 2 + end
+print xs[LENGTH OF xs - 1]

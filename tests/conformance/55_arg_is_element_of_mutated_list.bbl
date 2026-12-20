@@ -1,0 +1,14 @@
+COMMENT Report P0: passing db[slot+2] to a function that changes db
+db = [1, 2, 3, 4, 5]
+function bump(d, v)
+    SET d[0] TO d[0] + v
+    return d[0]
+slot = 1
+r = bump(db, db[slot + 2])
+print r
+print db
+function swap_first(d, v)
+    SET d[1] TO v
+    return v
+print swap_first(db, db[1] + db[2])
+print db

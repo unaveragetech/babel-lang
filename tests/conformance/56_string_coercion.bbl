@@ -1,0 +1,12 @@
+COMMENT Report P1: numbers, lists and text mixed with +
+n = 3
+f = 2.5
+t = true
+s = "x"
+print s + n
+print n + s
+print s + f
+print s + t
+print "[" + [1, 2] + "]"
+print "a\tb"
+print "quote: \"hi\""

@@ -9,6 +9,15 @@ from babel_codegen import CodegenError, Emitter, is_list, is_obj
 from babel_typer import BOOL, FLOAT, INT, STRING, VOID, FuncInfo, finalize, tree
 
 
+LIBC_NAMES = {
+    "sqrtf", "powf", "floorf", "ceilf", "roundf", "fabsf", "sinf", "cosf", "tanf", "logf", "expf", "fmodf",
+    "ceil", "fmod", "atan", "atan2", "asin", "acos", "sinh", "cosh", "tanh", "log10", "log2", "cbrt", "hypot",
+    "fmin", "fmax", "trunc", "labs", "llabs", "atoi", "atof", "strlen", "strcmp", "strcpy", "strcat", "memcpy",
+    "memset", "malloc", "calloc", "realloc", "free", "fopen", "fclose", "fprintf", "sprintf", "snprintf", "scanf",
+    "getchar", "putchar", "puts", "gets", "exit", "abort", "system", "qsort", "bsearch", "clock", "difftime",
+    "stdin", "stdout", "stderr", "errno", "NULL", "EOF", "isalpha", "isdigit", "toupper", "tolower", "strtod",
+}
+
 class CLike(Emitter):
     """Statements shared by Java, C++ and C."""
 
@@ -24,7 +33,7 @@ class CLike(Emitter):
     def locals_of(self, info: FuncInfo) -> None:
         params = {p[0] for p in info.params}
         for name, t in info.vars.items():
-            if name in params or name in info.loop_vars or name == "self":
+            if name in params or info.owns_loop_var(name) or name == "self":
                 continue
             self.decl_local(name, t)
 
@@ -55,10 +64,17 @@ class CLike(Emitter):
             start, end, step = parts
             cmp = "<=" if step > 0 else ">="
             inc = f"{var} += {step}" if step > 0 else f"{var} -= {-step}"
-            self.w(f"for ({self.tn(INT)} {var} = {self.expr(start)}; {var} {cmp} {self.expr(end)}; {inc}) {{")
-            self.level += 1
+            if self.scope.owns_loop_var(s.var):
+                self.w(f"for ({self.tn(INT)} {var} = {self.expr(start)}; {var} {cmp} {self.expr(end)}; {inc}) {{")
+                self.level += 1
+            else:
+                t = self.tmp("n")
+                inc = inc.replace(var, t, 1)
+                self.w(f"for ({self.tn(INT)} {t} = {self.expr(start)}; {t} {cmp} {self.expr(end)}; {inc}) {{")
+                self.level += 1
+                self.w(f"{var} = {t};")
         else:
-            self.for_each(var, vt, it)
+            self.for_each(var, vt, it, self.scope.owns_loop_var(s.var))
         self.block(s.body)
         self.close_for()
         self.level -= 1
@@ -99,7 +115,7 @@ class JavaEmitter(CLike):
 
     def tn(self, t: Any) -> str:
         if t == INT:
-            return "int"
+            return "long"
         if t == FLOAT:
             return "double"
         if t == STRING:
@@ -115,7 +131,7 @@ class JavaEmitter(CLike):
         return "Object"
 
     def boxed(self, t: Any) -> str:
-        return {INT: "Integer", FLOAT: "Double", BOOL: "Boolean"}.get(t) or self.tn(t)
+        return {INT: "Long", FLOAT: "Double", BOOL: "Boolean"}.get(t) or self.tn(t)
 
     def default(self, t: Any) -> str:
         if t == INT:
@@ -139,7 +155,7 @@ class JavaEmitter(CLike):
             self.emit_class(cls)
             self.w()
         for name, t in self.ty.main.vars.items():
-            if name not in self.ty.main.loop_vars:
+            if not self.ty.main.owns_loop_var(name):
                 self.w(f"static {self.tn(t)} {self.name(name)} = {self.default(t)};")
         self.w()
         for info in self.ty.funcs.values():
@@ -179,16 +195,16 @@ class JavaEmitter(CLike):
             ],
             "_babel_fmod": ["static double _babel_fmod(double a, double b) { return a - b * Math.floor(a / b); }"],
             "_babel_range": [
-                "static ArrayList<Integer> _babel_range(int start, int end, int step) {",
-                "    ArrayList<Integer> values = new ArrayList<Integer>();",
+                "static ArrayList<Long> _babel_range(long start, long end, long step) {",
+                "    ArrayList<Long> values = new ArrayList<Long>();",
                 "    if (step == 0) { throw new IllegalArgumentException(\"RANGE step cannot be 0\"); }",
-                "    if (step > 0) { for (int v = start; v <= end; v += step) { values.add(v); } }",
-                "    else { for (int v = start; v >= end; v += step) { values.add(v); } }",
+                "    if (step > 0) { for (long v = start; v <= end; v += step) { values.add(v); } }",
+                "    else { for (long v = start; v >= end; v += step) { values.add(v); } }",
                 "    return values;",
                 "}",
             ],
-            "MEM_NEW": ["static ArrayList<Integer> MEM_NEW(int size) { ArrayList<Integer> b = new ArrayList<Integer>(); for (int i = 0; i < size; i++) { b.add(0); } return b; }"],
-            "MEM_SET": ["static int MEM_SET(ArrayList<Integer> b, int i, int v) { b.set(i, v); return v; }"],
+            "MEM_NEW": ["static ArrayList<Long> MEM_NEW(long size) { ArrayList<Long> b = new ArrayList<Long>(); for (long i = 0; i < size; i++) { b.add(0L); } return b; }"],
+            "MEM_SET": ["static long MEM_SET(ArrayList<Long> b, long i, long v) { b.set((int) i, v); return v; }"],
         }
 
     def params_code(self, info: FuncInfo) -> str:
@@ -233,7 +249,7 @@ class JavaEmitter(CLike):
         bt = self.tt(base)
         value = tree(s.expr)
         elem = bt[1] if is_list(bt) else INT
-        self.w(f"{self.expr(base)}.set({self.expr(tree(s.index))}, {self.val(value, elem)});")
+        self.w(f"{self.expr(base)}.set((int) ({self.expr(tree(s.index))}), {self.val(value, elem)});")
 
     def s_AppendStmt(self, s: Any) -> None:
         value = tree(s.expr)
@@ -248,9 +264,15 @@ class JavaEmitter(CLike):
     def show(self, code: str, t: Any) -> str:
         return code if t == STRING else f"_babel_text({code})"
 
-    def for_each(self, var: str, vt: Any, it: tuple) -> None:
-        self.w(f"for ({self.tn(vt)} {var} : {self.expr(it)}) {{")
-        self.level += 1
+    def for_each(self, var: str, vt: Any, it: tuple, own: bool = True) -> None:
+        if own:
+            self.w(f"for ({self.tn(vt)} {var} : {self.expr(it)}) {{")
+            self.level += 1
+        else:
+            tmp = self.tmp("x")
+            self.w(f"for ({self.boxed(vt)} {tmp} : {self.expr(it)}) {{")
+            self.level += 1
+            self.w(f"{var} = {tmp};")
 
     def coerce(self, code: str, src: Any, dst: Any) -> str:
         if dst == FLOAT and src == INT:
@@ -259,7 +281,7 @@ class JavaEmitter(CLike):
 
     # expressions
     def x_num(self, n: tuple) -> str:
-        return repr(n[1])
+        return f"{n[1]}L" if isinstance(n[1], int) else repr(n[1])
 
     def x_list(self, n: tuple) -> str:
         t = self.tt(n)
@@ -270,7 +292,7 @@ class JavaEmitter(CLike):
         return f"new ArrayList<{self.boxed(elem)}>(Arrays.asList({items}))"
 
     def x_len(self, n: tuple) -> str:
-        return f"{self.expr(n[1])}.{'length' if self.tt(n[1]) == STRING else 'size'}()"
+        return f"((long) {self.expr(n[1])}.{'length' if self.tt(n[1]) == STRING else 'size'}())"
 
     def x_range(self, n: tuple) -> str:
         step = self.expr(n[3]) if n[3] is not None else "1"
@@ -279,10 +301,10 @@ class JavaEmitter(CLike):
     def x_index(self, n: tuple) -> str:
         bt = self.tt(n[1])
         if bt == STRING:
-            return f"String.valueOf({self.expr(n[1])}.charAt({self.expr(n[2])}))"
+            return f"String.valueOf({self.expr(n[1])}.charAt((int) ({self.expr(n[2])})))"
         elem = bt[1]
-        cast = {INT: "(int) ", FLOAT: "(double) ", BOOL: "(boolean) "}.get(elem, "")
-        return f"({cast}{self.expr(n[1])}.get({self.expr(n[2])}))"
+        cast = {INT: "(long) ", FLOAT: "(double) ", BOOL: "(boolean) "}.get(elem, "")
+        return f"({cast}{self.expr(n[1])}.get((int) ({self.expr(n[2])})))"
 
     def x_new(self, n: tuple) -> str:
         cls = self.ty.classes[n[1]]
@@ -314,7 +336,7 @@ class JavaEmitter(CLike):
 
     def power(self, a: str, lt: Any, b: str, rt: Any) -> str:
         if lt == INT and rt == INT:
-            return f"((int) Math.pow({a}, {b}))"
+            return f"((long) Math.pow({a}, {b}))"
         return f"Math.pow({a}, {b})"
 
     def call_builtin(self, fname: str, args: list[tuple]) -> str:
@@ -322,11 +344,11 @@ class JavaEmitter(CLike):
         if fname == "MEM_NEW":
             return f"MEM_NEW({a[0]})"
         if fname == "MEM_GET":
-            return f"((int) {a[0]}.get({a[1]}))"
+            return f"((long) {a[0]}.get((int) ({a[1]})))"
         if fname == "MEM_SET":
             return f"MEM_SET({a[0]}, {a[1]}, {a[2]})"
         if fname in ("MEM_LEN", "len"):
-            return f"{a[0]}.{'length' if self.tt(args[0]) == STRING else 'size'}()"
+            return f"((long) {a[0]}.{'length' if self.tt(args[0]) == STRING else 'size'}())"
         if fname in ("abs", "min", "max"):
             return f"Math.{fname}({', '.join(a)})"
         return super().call_builtin(fname, args)
@@ -347,7 +369,7 @@ class CppEmitter(CLike):
         "switch", "template", "this", "throw", "true", "try", "typedef", "typename", "union", "unsigned", "using",
         "virtual", "void", "volatile", "while", "xor", "main", "std", "string", "vector", "cout", "endl", "min",
         "max", "abs", "pow", "floor", "round", "time", "rand", "exp", "log", "sin", "cos", "tan", "sqrt", "div",
-    }
+    } | LIBC_NAMES
 
     def __init__(self, program: Any):
         super().__init__(program)
@@ -360,7 +382,7 @@ class CppEmitter(CLike):
     # Lists and objects are shared references (std::shared_ptr), like Python.
     def tn(self, t: Any) -> str:
         if t == INT:
-            return "int"
+            return "long long"
         if t == FLOAT:
             return "double"
         if t == STRING:
@@ -398,7 +420,7 @@ class CppEmitter(CLike):
             self.w(f"{self.tn(info.ret)} {self.name(info.name)}({self.params_code(info)});")
         self.w()
         for name, t in self.ty.main.vars.items():
-            if name not in self.ty.main.loop_vars:
+            if not self.ty.main.owns_loop_var(name):
                 self.w(f"{self.tn(t)} {self.name(name)} = {self.default(t)};")
         self.w()
         for cls in self.ty.classes.values():
@@ -425,6 +447,7 @@ class CppEmitter(CLike):
                 "std::string _babel_text(const std::string& v) { return v; }",
                 "std::string _babel_text(bool v) { return v ? \"true\" : \"false\"; }",
                 "std::string _babel_text(int v) { return std::to_string(v); }",
+                "std::string _babel_text(long long v) { return std::to_string(v); }",
                 "std::string _babel_text(double v) {",
                 "    if (v == std::floor(v) && std::fabs(v) < 1e15) { return std::to_string((long long) v); }",
                 "    char buf[40];",
@@ -438,20 +461,20 @@ class CppEmitter(CLike):
                 "}",
             ],
             "_babel_mod": [
-                "int _babel_mod(int a, int b) { return ((a % b) + b) % b; }",
+                "long long _babel_mod(long long a, long long b) { return ((a % b) + b) % b; }",
                 "double _babel_mod(double a, double b) { return a - b * std::floor(a / b); }",
             ],
             "_babel_range": [
-                "std::shared_ptr<std::vector<int>> _babel_range(int start, int end, int step) {",
-                "    auto values = std::make_shared<std::vector<int>>();",
+                "std::shared_ptr<std::vector<long long>> _babel_range(long long start, long long end, long long step) {",
+                "    auto values = std::make_shared<std::vector<long long>>();",
                 "    if (step == 0) { std::cerr << \"RANGE step cannot be 0\" << std::endl; std::exit(1); }",
-                "    if (step > 0) { for (int v = start; v <= end; v += step) { values->push_back(v); } }",
-                "    else { for (int v = start; v >= end; v += step) { values->push_back(v); } }",
+                "    if (step > 0) { for (long long v = start; v <= end; v += step) { values->push_back(v); } }",
+                "    else { for (long long v = start; v >= end; v += step) { values->push_back(v); } }",
                 "    return values;",
                 "}",
             ],
-            "MEM_NEW": ["std::shared_ptr<std::vector<int>> MEM_NEW(int size) { return std::make_shared<std::vector<int>>(size, 0); }"],
-            "MEM_SET": ["int MEM_SET(const std::shared_ptr<std::vector<int>>& b, int i, int v) { (*b)[i] = v; return v; }"],
+            "MEM_NEW": ["std::shared_ptr<std::vector<long long>> MEM_NEW(long long size) { return std::make_shared<std::vector<long long>>(size, 0); }"],
+            "MEM_SET": ["long long MEM_SET(const std::shared_ptr<std::vector<long long>>& b, long long i, long long v) { (*b)[i] = v; return v; }"],
             "_babel_contains": [
                 "template <class T> bool _babel_contains(const std::shared_ptr<std::vector<T>>& v, const T& x) { return std::find(v->begin(), v->end(), x) != v->end(); }",
             ],
@@ -516,11 +539,17 @@ class CppEmitter(CLike):
     def show(self, code: str, t: Any) -> str:
         return code if t == STRING else f"_babel_text({code})"
 
-    def for_each(self, var: str, vt: Any, it: tuple) -> None:
+    def for_each(self, var: str, vt: Any, it: tuple, own: bool = True) -> None:
         holder = self.tmp("it")
         self.w(f"auto {holder} = {self.expr(it)};")
-        self.w(f"for ({self.tn(vt)} {var} : *{holder}) {{")
-        self.level += 1
+        if own:
+            self.w(f"for ({self.tn(vt)} {var} : *{holder}) {{")
+            self.level += 1
+        else:
+            tmp = self.tmp("x")
+            self.w(f"for ({self.tn(vt)} {tmp} : *{holder}) {{")
+            self.level += 1
+            self.w(f"{var} = {tmp};")
 
     def coerce(self, code: str, src: Any, dst: Any) -> str:
         if dst == FLOAT and src == INT:
@@ -536,10 +565,13 @@ class CppEmitter(CLike):
             return f"std::make_shared<{inner}>()"
         return f"std::make_shared<{inner}>({inner}{{{items}}})"
 
+    def x_num(self, n: tuple) -> str:
+        return f"{n[1]}LL" if isinstance(n[1], int) else repr(n[1])
+
     def x_len(self, n: tuple) -> str:
         if self.tt(n[1]) == STRING:
-            return f"((int) {self.expr(n[1])}.size())"
-        return f"((int) {self.expr(n[1])}->size())"
+            return f"((long long) {self.expr(n[1])}.size())"
+        return f"((long long) {self.expr(n[1])}->size())"
 
     def x_range(self, n: tuple) -> str:
         step = self.expr(n[3]) if n[3] is not None else "1"
@@ -578,7 +610,7 @@ class CppEmitter(CLike):
 
     def power(self, a: str, lt: Any, b: str, rt: Any) -> str:
         if lt == INT and rt == INT:
-            return f"((int) std::pow({a}, {b}))"
+            return f"((long long) std::pow({a}, {b}))"
         return f"std::pow({a}, {b})"
 
     def call_builtin(self, fname: str, args: list[tuple]) -> str:
@@ -622,7 +654,7 @@ _C_HELPERS: dict[str, list[str]] = {
         "    return r;",
         "}",
     ],
-    "_babel_str_int": ['static char* _babel_str_int(int v) { char buf[32]; snprintf(buf, sizeof buf, "%d", v); return _babel_dup(buf); }'],
+    "_babel_str_int": ['static char* _babel_str_int(long long v) { char buf[32]; snprintf(buf, sizeof buf, "%lld", v); return _babel_dup(buf); }'],
     "_babel_str_bool": ['static char* _babel_str_bool(bool v) { return _babel_dup(v ? "true" : "false"); }'],
     "_babel_str_dbl": [
         "static char* _babel_str_dbl(double v) {",
@@ -632,8 +664,8 @@ _C_HELPERS: dict[str, list[str]] = {
         "    return _babel_dup(buf);",
         "}",
     ],
-    "_babel_char": ["static char* _babel_char(const char* s, int i) { char buf[2] = { s[i], 0 }; return _babel_dup(buf); }"],
-    "_babel_mod_i": ["static int _babel_mod_i(int a, int b) { return ((a % b) + b) % b; }"],
+    "_babel_char": ["static char* _babel_char(const char* s, long long i) { char buf[2] = { s[i], 0 }; return _babel_dup(buf); }"],
+    "_babel_mod_i": ["static long long _babel_mod_i(long long a, long long b) { return ((a % b) + b) % b; }"],
     "_babel_mod_d": ["static double _babel_mod_d(double a, double b) { return a - b * floor(a / b); }"],
     "BABEL_EQ": ["#define BABEL_EQ(a, b) ((a) == (b))"],
     "BABEL_STR_EQ": ["#define BABEL_STR_EQ(a, b) (strcmp((a), (b)) == 0)"],
@@ -662,16 +694,16 @@ _C_HELPERS: dict[str, list[str]] = {
 
 _C_RANGE_HELPERS: dict[str, list[str]] = {
     "_babel_range": [
-        "static List_int* _babel_range(int start, int end, int step) {",
+        "static List_int* _babel_range(long long start, long long end, long long step) {",
         "    List_int* l = List_int_new();",
         '    if (step == 0) { fprintf(stderr, "RANGE step cannot be 0\\n"); exit(1); }',
-        "    if (step > 0) { for (int v = start; v <= end; v += step) { List_int_push(l, v); } }",
-        "    else { for (int v = start; v >= end; v += step) { List_int_push(l, v); } }",
+        "    if (step > 0) { for (long long v = start; v <= end; v += step) { List_int_push(l, v); } }",
+        "    else { for (long long v = start; v >= end; v += step) { List_int_push(l, v); } }",
         "    return l;",
         "}",
     ],
-    "MEM_NEW": ["static List_int* MEM_NEW(int n) { List_int* l = List_int_new(); for (int i = 0; i < n; i++) { List_int_push(l, 0); } return l; }"],
-    "MEM_SET": ["static int MEM_SET(List_int* b, int i, int v) { b->data[i] = v; return v; }"],
+    "MEM_NEW": ["static List_int* MEM_NEW(long long n) { List_int* l = List_int_new(); for (long long i = 0; i < n; i++) { List_int_push(l, 0); } return l; }"],
+    "MEM_SET": ["static long long MEM_SET(List_int* b, long long i, long long v) { b->data[i] = v; return v; }"],
 }
 
 
@@ -686,7 +718,7 @@ class CEmitter(CLike):
         "true", "false", "main", "abs", "pow", "floor", "fabs", "exit", "free", "malloc", "printf", "puts", "round",
         "time", "rand", "exp", "log", "sin", "cos", "tan", "sqrt", "div", "index", "remove", "rename", "signal",
         "min", "max", "data", "len", "cap",
-    }
+    } | LIBC_NAMES
 
     def __init__(self, program: Any):
         super().__init__(program)
@@ -723,7 +755,7 @@ class CEmitter(CLike):
 
     def tn(self, t: Any) -> str:
         if t == INT:
-            return "int"
+            return "long long"
         if t == FLOAT:
             return "double"
         if t == STRING:
@@ -773,7 +805,7 @@ class CEmitter(CLike):
         self.w()
         globals_to_init: list[tuple[str, Any]] = []
         for name, t in self.ty.main.vars.items():
-            if name in self.ty.main.loop_vars:
+            if self.ty.main.owns_loop_var(name):
                 continue
             if is_list(t):
                 self.w(f"{self.tn(t)} {self.name(name)} = NULL;")
@@ -881,13 +913,13 @@ class CEmitter(CLike):
             return f"_babel_text_{self.lname(t)}({code})"
         raise CodegenError("this value cannot be printed on the C target")
 
-    def for_each(self, var: str, vt: Any, it: tuple) -> None:
+    def for_each(self, var: str, vt: Any, it: tuple, own: bool = True) -> None:
         holder, idx = self.tmp("it"), self.tmp("i")
         lt = self.tt(it)
         self.w(f"{self.tn(lt)} {holder} = {self.expr(it)};")
         self.w(f"for (int {idx} = 0; {idx} < {holder}->len; {idx}++) {{")
         self.level += 1
-        self.w(f"{self.tn(vt)} {var} = {holder}->data[{idx}];")
+        self.w(f"{self.tn(vt) + ' ' if own else ''}{var} = {holder}->data[{idx}];")
 
     def coerce(self, code: str, src: Any, dst: Any) -> str:
         if dst == FLOAT and src == INT:
@@ -904,7 +936,7 @@ class CEmitter(CLike):
 
     def x_len(self, n: tuple) -> str:
         if self.tt(n[1]) == STRING:
-            return f"((int) strlen({self.expr(n[1])}))"
+            return f"((long long) strlen({self.expr(n[1])}))"
         return f"({self.expr(n[1])}->len)"
 
     def x_range(self, n: tuple) -> str:
@@ -955,7 +987,7 @@ class CEmitter(CLike):
 
     def power(self, a: str, lt: Any, b: str, rt: Any) -> str:
         if lt == INT and rt == INT:
-            return f"((int) pow({a}, {b}))"
+            return f"((long long) pow({a}, {b}))"
         return f"pow({a}, {b})"
 
     def call_builtin(self, fname: str, args: list[tuple]) -> str:
@@ -971,7 +1003,7 @@ class CEmitter(CLike):
             return self.x_len(("len", args[0]))
         t = self.tt(args[0])
         if fname == "abs":
-            return f"({'fabs' if t == FLOAT else 'abs'}({a[0]}))"
+            return f"({'fabs' if t == FLOAT else 'llabs'}({a[0]}))"
         if fname in ("min", "max"):
             op = "<" if fname == "min" else ">"
             return f"(({a[0]}) {op} ({a[1]}) ? ({a[0]}) : ({a[1]}))"

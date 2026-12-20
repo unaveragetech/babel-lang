@@ -1,0 +1,5 @@
+COMMENT Report P1: a long counted loop must not build a giant list
+total = 0
+for i in 1 to 3000000
+    total += i
+print total

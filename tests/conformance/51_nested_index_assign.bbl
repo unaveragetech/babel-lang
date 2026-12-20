@@ -1,0 +1,11 @@
+COMMENT Report P0: a[i[j]] = x, evaluated once
+a = [0, 0, 0, 0]
+i = [3, 1, 2]
+j = 0
+SET a[i[j]] TO 7
+SET a[i[j + 1]] TO a[i[j]] + 1
+print a
+grid = [[1, 2], [3, 4]]
+SET grid[1][0] TO 9
+print grid
+print grid[1][0] + grid[0][1]

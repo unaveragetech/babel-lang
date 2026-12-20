@@ -1,0 +1,10 @@
+COMMENT Report P1: user names that collide with library or helper names
+function sqrtf(x)
+    return x * 2
+function printf(x)
+    return x + 1
+function floor(x)
+    return x - 1
+print sqrtf(4)
+print printf(4)
+print floor(4)

@@ -55,6 +55,7 @@ class FuncInfo:
     vars: dict[str, Type] = field(default_factory=dict)
     pinned: set[str] = field(default_factory=set)
     loop_vars: set[str] = field(default_factory=set)
+    plain: set[str] = field(default_factory=set)       # names also set outside a FOR header
     reads: set[str] = field(default_factory=set)       # globals read
     calls: set[str] = field(default_factory=set)       # user functions called
     method_calls: set[tuple] = field(default_factory=set)  # (class, method) called
@@ -62,6 +63,10 @@ class FuncInfo:
     node: Any = None
     cls: Optional[str] = None
     is_main: bool = False
+
+    def owns_loop_var(self, name: str) -> bool:
+        """True when `name` exists only as a FOR variable (so the loop declares it)."""
+        return name in self.loop_vars and name not in self.plain and name not in self.params_names()
 
 
 @dataclass
@@ -184,7 +189,9 @@ class Typer:
             self._block(f.node.body, f)
 
     # -- scopes -----------------------------------------------------------
-    def _set_var(self, scope: FuncInfo, name: str, t: Type) -> None:
+    def _set_var(self, scope: FuncInfo, name: str, t: Type, loop: bool = False) -> None:
+        if not loop:
+            scope.plain.add(name)
         if t is None:
             return
         if name in scope.pinned:
@@ -232,6 +239,7 @@ class Typer:
                         cls.fields[m.group(1)] = new
                         self.changed = True
             elif kind == "SetIndexStmt":
+                self.type_of(tree(stmt.name), scope)
                 self.type_of(tree(stmt.index), scope)
                 self.type_of(tree(stmt.expr), scope)
             elif kind == "AddStmt":
@@ -279,7 +287,7 @@ class Typer:
                 else:
                     elem = INT
                 scope.loop_vars.add(stmt.var)
-                self._set_var(scope, stmt.var, elem)
+                self._set_var(scope, stmt.var, elem, loop=True)
                 self._block(stmt.body, scope)
             elif kind in ("SetDerefStmt", "ImportStmt"):
                 raise TypeProblem("pointers and IMPORT only work when running or compiling to Python")

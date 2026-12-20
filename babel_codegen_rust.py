@@ -19,7 +19,7 @@ from babel_typer import BOOL, FLOAT, INT, STRING, VOID, FuncInfo, tree
 
 _SHOW = [
     "trait Show { fn show(&self) -> String; }",
-    "impl Show for i32 { fn show(&self) -> String { self.to_string() } }",
+    "impl Show for i64 { fn show(&self) -> String { self.to_string() } }",
     "impl Show for bool { fn show(&self) -> String { self.to_string() } }",
     "impl Show for String { fn show(&self) -> String { self.clone() } }",
     "impl Show for f64 {",
@@ -38,10 +38,10 @@ _SHOW = [
 
 _HELPERS: dict[str, list[str]] = {
     "Show": _SHOW,
-    "_babel_mod": ["fn _babel_mod(a: i32, b: i32) -> i32 { ((a % b) + b) % b }"],
+    "_babel_mod": ["fn _babel_mod(a: i64, b: i64) -> i64 { ((a % b) + b) % b }"],
     "_babel_fmod": ["fn _babel_fmod(a: f64, b: f64) -> f64 { a - b * (a / b).floor() }"],
     "_babel_range": [
-        "fn _babel_range(start: i32, end: i32, step: i32) -> Rc<RefCell<Vec<i32>>> {",
+        "fn _babel_range(start: i64, end: i64, step: i64) -> Rc<RefCell<Vec<i64>>> {",
         "    let mut values = Vec::new();",
         '    if step == 0 { panic!("RANGE step cannot be 0"); }',
         "    let mut v = start;",
@@ -50,7 +50,7 @@ _HELPERS: dict[str, list[str]] = {
         "    Rc::new(RefCell::new(values))",
         "}",
     ],
-    "_babel_set": ["fn _babel_set(b: &Rc<RefCell<Vec<i32>>>, i: i32, v: i32) -> i32 { b.borrow_mut()[i as usize] = v; v }"],
+    "_babel_set": ["fn _babel_set(b: &Rc<RefCell<Vec<i64>>>, i: i64, v: i64) -> i64 { b.borrow_mut()[i as usize] = v; v }"],
 }
 
 
@@ -80,7 +80,7 @@ class RustEmitter(Emitter):
     # -- types -----------------------------------------------------------------
     def tn(self, t: Any) -> str:
         if t == INT:
-            return "i32"
+            return "i64"
         if t == FLOAT:
             return "f64"
         if t == STRING:
@@ -93,7 +93,7 @@ class RustEmitter(Emitter):
             return f"Rc<RefCell<Vec<{self.tn(t[1])}>>>"
         if is_obj(t):
             return f"Rc<RefCell<{t[1]}>>"
-        return "i32"
+        return "i64"
 
     def default(self, t: Any) -> str:
         if t == INT:
@@ -124,7 +124,7 @@ class RustEmitter(Emitter):
         self.w("fn main() {")
         self.level += 1
         for name, t in self.ty.main.vars.items():
-            if name not in self.ty.main.loop_vars:
+            if not self.ty.main.owns_loop_var(name):
                 self.w(f"let mut {self.name(name)}: {self.tn(t)} = {self.default(t)};")
         self.block(self.top_level())
         self.level -= 1
@@ -147,7 +147,7 @@ class RustEmitter(Emitter):
     def locals_of(self, info: FuncInfo) -> None:
         params = {p[0] for p in info.params}
         for name, t in info.vars.items():
-            if name in params or name in info.loop_vars or name == "self":
+            if name in params or info.owns_loop_var(name) or name == "self":
                 continue
             self.w(f"let mut {self.name(name)}: {self.tn(t)} = {self.default(t)};")
 
@@ -304,10 +304,24 @@ class RustEmitter(Emitter):
     def s_ForStmt(self, s: Any) -> None:
         it = tree(s.iterable)
         var = self.name(s.var)
-        holder = self.tmp("it")
-        self.w(f"let {holder} = {self.rc(it)}.borrow().clone();")
-        self.w(f"for {var} in {holder} {{")
+        own = self.scope.owns_loop_var(s.var)
+        parts = self.range_parts(it)
+        loop_name = var if own else self.tmp("x")
+        if parts:
+            start, end, step = parts
+            lo, hi = self.expr(start), self.expr(end)
+            if step > 0:
+                seq = f"({lo}..={hi})" + (f".step_by({step})" if step != 1 else "")
+            else:
+                seq = f"({hi}..={lo}).rev()" + (f".step_by({-step})" if step != -1 else "")
+            self.w(f"for {loop_name} in {seq} {{")
+        else:
+            holder = self.tmp("it")
+            self.w(f"let {holder} = {self.rc(it)}.borrow().clone();")
+            self.w(f"for {loop_name} in {holder} {{")
         self.level += 1
+        if not own:
+            self.w(f"{var} = {loop_name};")
         self.block(s.body)
         self.level -= 1
         self.w("}")
@@ -327,8 +341,8 @@ class RustEmitter(Emitter):
 
     def x_len(self, n: tuple) -> str:
         if self.tt(n[1]) == STRING:
-            return f"({self.expr(n[1])}.len() as i32)"
-        return f"({self.rc(n[1])}.borrow().len() as i32)"
+            return f"({self.expr(n[1])}.len() as i64)"
+        return f"({self.rc(n[1])}.borrow().len() as i64)"
 
     def x_range(self, n: tuple) -> str:
         step = self.expr(n[3]) if n[3] is not None else "1"
@@ -384,24 +398,33 @@ class RustEmitter(Emitter):
     def contains(self, seq: str, seq_type: Any, item: str) -> str:
         return f"{seq}.borrow().contains(&{item})"
 
+    def lend(self, codes: list[str], build) -> str:
+        """Evaluate arguments into temporaries first, so a borrow of `db[i]` has ended
+        before the callee borrows `db` again (RefCell would otherwise panic)."""
+        if not any("borrow" in c for c in codes):
+            return build(codes)
+        names = [self.tmp("a") for _ in codes]
+        lets = " ".join(f"let {n} = {c};" for n, c in zip(names, codes))
+        return "{ " + lets + " " + build(names) + " }"
+
     def call_user(self, fname: str, args: list[tuple]) -> str:
         info = self.ty.funcs[fname]
-        parts = [self.val(a, p[1]) for a, p in zip(args, info.params)] + self.hidden_args(info)
-        return f"{self.name(fname)}({', '.join(parts)})"
+        codes = [self.val(a, p[1]) for a, p in zip(args, info.params)]
+        return self.lend(codes, lambda c: f"{self.name(fname)}({', '.join(c + self.hidden_args(info))})")
 
     def call_method(self, base: tuple, method: str, args: list[tuple]) -> str:
         bt = self.tt(base)
         info = self.ty.classes[bt[1]].methods[method]
-        temps = []
-        parts = []
-        for a, p in zip(args, info.params):
-            t = self.tmp("a")
-            temps.append(f"let {t} = {self.val(a, p[1])};")
-            parts.append(t)
-        parts += self.hidden_args(info)
-        recv = self.self_name if self.is_self(base) else f"{self.rc(base)}.borrow_mut()"
-        call = f"{recv}.{self.name(method)}({', '.join(parts)})"
-        return "{ " + " ".join(temps) + " " + call + " }" if temps else call
+        codes = [self.val(a, p[1]) for a, p in zip(args, info.params)]
+        recv_name = self.tmp("r")
+
+        def build(c: list[str]) -> str:
+            call_args = ", ".join(c + self.hidden_args(info))
+            if self.is_self(base):
+                return f"{self.self_name}.{self.name(method)}({call_args})"
+            return f"{{ let {recv_name} = {self.rc(base)}.clone(); let mut {recv_name}_g = {recv_name}.borrow_mut(); {recv_name}_g.{self.name(method)}({call_args}) }}"
+
+        return self.lend(codes, build)
 
     def call_builtin(self, fname: str, args: list[tuple]) -> str:
         a = [self.expr(x) for x in args]
@@ -414,7 +437,7 @@ class RustEmitter(Emitter):
         if fname in ("MEM_LEN", "len"):
             return self.x_len(("len", args[0]))
         t = self.tt(args[0])
-        cast = "f64" if t == FLOAT else "i32"
+        cast = "f64" if t == FLOAT else "i64"
         if fname == "abs":
             return f"(({a[0]}) as {cast}).abs()"
         if fname in ("min", "max"):

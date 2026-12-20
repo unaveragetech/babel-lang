@@ -6,7 +6,7 @@
   <a href="LICENSE"><img alt="License: SDUC 1.1" src="https://img.shields.io/badge/license-SDUC%201.1-6d28d9"></a>
   <img alt="Python 3" src="https://img.shields.io/badge/runs%20on-Python%203-3776ab?logo=python&logoColor=white">
   <img alt="7 targets" src="https://img.shields.io/badge/compiles%20to-7%20languages-2563eb">
-  <img alt="Conformance 47/47" src="https://img.shields.io/badge/conformance-47%2F47%20per%20target-16a34a">
+  <img alt="Conformance 54/54" src="https://img.shields.io/badge/conformance-54%2F54%20per%20target-16a34a">
   <img alt="Syntax: English-like" src="https://img.shields.io/badge/syntax-English--like-f59e0b">
   <a href="docs/BABEL_USER_GUIDE.md"><img alt="Docs" src="https://img.shields.io/badge/docs-read%20the%20guide-0ea5e9"></a>
 </p>
@@ -135,6 +135,7 @@ print CALL acct.describe        # Mina has 110
 - `"Total: " + 5` is `"Total: 5"`. Plus joins text when text is involved, adds when it's all numbers.
 - `3.0` prints as `3`. `true` prints as `true`. A list prints as `[1, 2, 3]`.
 - `-7 % 3` is `2`, the way a clock works, not `-1`.
+- Whole numbers are 64-bit on every compiled target, so `1 to 3000000` adds up correctly instead of wrapping around.
 
 ---
 
@@ -152,19 +153,19 @@ Most "compile to X" tools give you a rough translation and wish you luck. Babel 
 
 > **A Babel program means exactly one thing, and every target must agree with it.**
 
-So Babel keeps one reference answer (its own interpreter), and a **conformance suite** of 50 small programs that check every language, every day, against that answer. Division, text joining, negative remainders, how a list is printed, whether two variables share an object. All of it. Today:
+So Babel keeps one reference answer (its own interpreter), and a **conformance suite** of 57 small programs that check every language, every day, against that answer. Division, text joining, negative remainders, how a list is printed, whether two variables share an object. All of it. Today:
 
 | target | passes |
 |---|---|
-| Python | 50 / 50 |
-| JavaScript | 47 / 47 |
-| TypeScript | 47 / 47 |
-| Java | 47 / 47 |
-| Rust | 47 / 47 |
-| C | 47 / 47 |
-| C++ | 47 / 47 |
+| Python | 57 / 57 |
+| JavaScript | 54 / 54 |
+| TypeScript | 54 / 54 |
+| Java | 54 / 54 |
+| Rust | 54 / 54 |
+| C | 54 / 54 |
+| C++ | 54 / 54 |
 
-(Three of the 50 use Python-only features like pointers and dictionaries, so the other targets skip them.)
+(Three of the 57 use Python-only features like pointers and dictionaries, so the other targets skip them.)
 
 That is why writing Babel is calm. You describe the idea once; the details that differ between languages (how Rust wants ownership spelled, how C wants memory managed, what Java does with a decimal) are Babel's problem, not yours.
 
@@ -247,15 +248,26 @@ python tools/conformance.py          # the matrix above
 
 The conformance run needs the compilers for the targets you want to check (Node, a JDK, gcc/g++). Targets whose tools aren't installed are skipped.
 
-### Rust comes with Babel
+### One-step setup: no hunting for compilers
 
-You don't install Rust yourself. The first time you run a program with the `rust` target and no Rust is found, Babel fetches the official toolchain into its own `toolchain/` folder (about 170 MB, once). Nothing is installed system-wide and your `PATH` is untouched. To do it ahead of time:
+Babel can write seven languages, and running them needs their compilers. You don't go and find those yourself. One command (or a double-click on `setup_babel.bat` on Windows) gets the computer ready:
 
 ```powershell
-python tools/get_rust.py
+python setup_babel.py            # fetch whatever is missing
+python setup_babel.py --check    # just show what is ready
+python setup_babel.py rust java  # only some of them
 ```
 
-The compiler is downloaded rather than stored in git because it is far larger than GitHub allows in a repo (the core library alone is over 100 MB). Set `BABEL_NO_DOWNLOAD=1` to turn the automatic download off.
+| Piece | What it's for | Where it lives |
+|---|---|---|
+| Rust | the `rust` target | `toolchain/` (inside the project) |
+| Node.js + TypeScript | the `js` and `ts` targets | `toolchain/` |
+| a JDK | the `java` target | `toolchain/` |
+| gcc / g++ (Windows) | the `c` and `cpp` targets | `toolchain/` (on Linux/macOS Babel uses your system compiler) |
+
+Everything is the official build, downloaded into a `toolchain/` folder next to the code. Nothing is installed system-wide, and your `PATH` is never changed: Babel finds its own copies each time it starts. Rust is also fetched on its own the first time you run the `rust` target without it. Set `BABEL_NO_DOWNLOAD=1` to turn downloads off.
+
+The compilers are downloaded rather than stored in git because they are far bigger than GitHub allows in a repository (a single Rust library file is over 100 MB). The Python target and the interpreter need none of this.
 
 ## Honest limits
 

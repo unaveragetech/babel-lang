@@ -150,27 +150,27 @@ class BabelCoreTests(unittest.TestCase):
         code = fixture.read_text(encoding="utf-8")
 
         java_code = BabelInterpreter(TargetLang.JAVA).compile(code)
-        self.assertIn("static int _babel_double(int n)", java_code)
-        self.assertIn("static int sum_array(ArrayList<Integer> xs)", java_code)
-        self.assertIn("new Counter(10)", java_code)
+        self.assertIn("static long _babel_double(long n)", java_code)
+        self.assertIn("static long sum_array(ArrayList<Long> xs)", java_code)
+        self.assertIn("new Counter(10L)", java_code)
         self.assertNotIn("static int double(int n)", java_code)
 
         rust_code = BabelInterpreter(TargetLang.RUST).compile(code)
-        self.assertIn("fn double(mut n: i32) -> i32", rust_code)
-        self.assertIn("fn sum_array(mut xs: Rc<RefCell<Vec<i32>>>) -> i32", rust_code)
+        self.assertIn("fn double(mut n: i64) -> i64", rust_code)
+        self.assertIn("fn sum_array(mut xs: Rc<RefCell<Vec<i64>>>) -> i64", rust_code)
         self.assertIn("c = Counter::new(10);", rust_code)
         self.assertIn('"buf[0]="', rust_code)
 
         c_code = BabelInterpreter(TargetLang.C).compile(code)
-        self.assertIn("int _babel_double(int n)", c_code)
-        self.assertIn("int sum_array(List_int* xs)", c_code)
+        self.assertIn("long long _babel_double(long long n)", c_code)
+        self.assertIn("long long sum_array(List_int* xs)", c_code)
         self.assertIn("c = Counter_new(10);", c_code)
         self.assertNotIn("RANGE 0 TO", c_code)
 
         cpp_code = BabelInterpreter(TargetLang.CPP).compile(code)
-        self.assertIn("int _babel_double(int n)", cpp_code)
-        self.assertIn("int sum_array(std::shared_ptr<std::vector<int>> xs)", cpp_code)
-        self.assertIn("c = std::make_shared<Counter>(10);", cpp_code)
+        self.assertIn("long long _babel_double(long long n)", cpp_code)
+        self.assertIn("long long sum_array(std::shared_ptr<std::vector<long long>> xs)", cpp_code)
+        self.assertIn("c = std::make_shared<Counter>(10LL);", cpp_code)
         self.assertNotIn("RANGE 0 TO", cpp_code)
 
     def test_interpreter_runs_recursive_functions_and_print_concat(self):
@@ -369,7 +369,7 @@ END FUNCTION
             compiled = BabelInterpreter(target).compile(LISTS)
             self.assertIn("Length", compiled)
         self.assertIn("List_int", BabelInterpreter(TargetLang.C).compile(LISTS))
-        self.assertIn("std::vector<int>", BabelInterpreter(TargetLang.CPP).compile(LISTS))
+        self.assertIn("std::vector<long long>", BabelInterpreter(TargetLang.CPP).compile(LISTS))
         self.assertIn("number[]", BabelInterpreter(TargetLang.TYPESCRIPT).compile(LISTS))
         self.assertIn("Vec", BabelInterpreter(TargetLang.RUST).compile(LISTS))
 

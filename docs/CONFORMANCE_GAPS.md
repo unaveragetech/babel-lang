@@ -1,6 +1,6 @@
 # Babel conformance gaps
 
-50 cases x 7 targets.
+57 cases x 7 targets.
 
 | case | python | js | ts | java | rust | c | cpp |
 |---|---|---|---|---|---|---|---|
@@ -54,6 +54,13 @@
 | 48_object_param_mutation | ok | ok | ok | ok | ok | ok | ok |
 | 49_class_list_field | ok | ok | ok | ok | ok | ok | ok |
 | 50_build_and_return_list | ok | ok | ok | ok | ok | ok | ok |
+| 51_nested_index_assign | ok | ok | ok | ok | ok | ok | ok |
+| 52_loop_var_scope | ok | ok | ok | ok | ok | ok | ok |
+| 53_end_and_length_names | ok | ok | ok | ok | ok | ok | ok |
+| 54_helper_name_clashes | ok | ok | ok | ok | ok | ok | ok |
+| 55_arg_is_element_of_mutated_list | ok | ok | ok | ok | ok | ok | ok |
+| 56_string_coercion | ok | ok | ok | ok | ok | ok | ok |
+| 57_big_range | ok | ok | ok | ok | ok | ok | ok |
 
 ## Failures by target
 

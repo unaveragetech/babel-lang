@@ -886,6 +886,65 @@ _BLOCK_END_TOKEN = {
 _ASSIGN_RE = re.compile(
     r"^([A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*(?:\[[^\]]*\])?)\s*(?::\s*([A-Za-z_][\w\[\]]*))?\s*(\+=|-=|\*=|/=|=)(?!=)\s*(.+)$"
 )
+
+def _split_index_target(text: str):
+    """`grid[1][0] TO 9` -> ("grid[1]", "0", "9"); None if the target is not an indexed place."""
+    m = re.match(r"\s*([A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*)", text)
+    if not m:
+        return None
+    i = m.end()
+    last = None
+    while True:
+        j = i
+        while j < len(text) and text[j] == " ":
+            j += 1
+        if j >= len(text) or text[j] != "[":
+            break
+        depth, k = 0, j
+        while k < len(text):
+            depth += (text[k] == "[") - (text[k] == "]")
+            if depth == 0:
+                break
+            k += 1
+        if depth != 0:
+            return None
+        last = (j, k)
+        i = k + 1
+    if last is None:
+        return None
+    rest = re.match(r"\s+TO\s+(.+)$", text[i:], re.IGNORECASE)
+    if not rest:
+        return None
+    return text[:last[0]].strip(), text[last[0] + 1:last[1]].strip(), rest.group(1).strip()
+
+
+def _split_assignment(text: str):
+    """`a[i[j]] += 2` -> ("a[i[j]]", None, "+=", "2"); None if it is not an assignment."""
+    m = re.match(r"([A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*)", text)
+    if not m:
+        return None
+    i = m.end()
+    while i < len(text) and text[i] == "[":
+        depth, k = 0, i
+        while k < len(text):
+            depth += (text[k] == "[") - (text[k] == "]")
+            if depth == 0:
+                break
+            k += 1
+        if depth != 0:
+            return None
+        i = k + 1
+    target = text[:i]
+    rest = text[i:]
+    typ = None
+    tm = re.match(r"\s*:\s*([A-Za-z_][\w\[\]]*)", rest)
+    if tm:
+        typ, rest = tm.group(1), rest[tm.end():]
+    om = re.match(r"\s*(\+=|-=|\*=|/=|=)(?!=)\s*(.+)$", rest)
+    if not om:
+        return None
+    return target, typ, om.group(1), om.group(2)
+
 _BARE_CALL_RE = re.compile(r"^([A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*)\s*\((.*)\)$")
 
 
@@ -913,11 +972,11 @@ def _desugar_line(text: str, counter: list[int]) -> str:
         return text[:len(first)] + " " + text[len(first):]
     if first in ("ADD", "APPEND") and _BARE_CALL_RE.match(text):
         first = ""  # `add(4)` is a call to your own function named add
-    if first in _STATEMENT_KEYWORDS:
+    parts = _split_assignment(text)
+    if first in _STATEMENT_KEYWORDS and not (parts and parts[0].upper() == first and first in ("END", "DOC", "REPEAT", "ADD", "APPEND", "CLASS")):
         return text
-    m = _ASSIGN_RE.match(text)
-    if m:
-        target, typ, op, expr = m.groups()
+    if parts:
+        target, typ, op, expr = parts
         if op == "=":
             return f"SET {target}{': ' + typ if typ else ''} TO {expr}"
         if op == "+=" and re.fullmatch(r"[A-Za-z_]\w*", target):
@@ -951,7 +1010,7 @@ def desugar_source(code: str) -> list[tuple[int, str]]:
         upper = stripped.upper()
         word = re.split(r"[\s(]", upper, maxsplit=1)[0]
         is_else = upper == "ELSE" or upper.startswith(("ELSE IF ", "ELIF "))
-        is_end = word == "END"
+        is_end = word == "END" and not _split_assignment(stripped)
 
         if is_end:
             while stack and stack[-1][2] == "indent" and stack[-1][0] > indent:
@@ -1138,14 +1197,10 @@ class BabelParser:
                     deref_match.group(1).strip(),
                     deref_match.group(2).strip(),
                 )
-            index_match = re.match(r"SET\s+([A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*)\s*\[(.+?)\]\s+TO\s+(.+)$", line, re.IGNORECASE)
-            if index_match:
-                return SetIndexStmt(
-                    line_no,
-                    index_match.group(1),
-                    index_match.group(2).strip(),
-                    index_match.group(3).strip(),
-                )
+            split = _split_index_target(line[4:])
+            if split:
+                base, index, rest = split
+                return SetIndexStmt(line_no, base, index, rest)
             # Match: SET x TO expr or SET x: type TO expr or SET obj.field TO expr
             match = re.match(r"SET\s+([A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*)(?:\s*:\s*([A-Za-z_\[\]]+))?\s+TO\s+(.+)$", line, re.IGNORECASE)
             if not match:
@@ -1329,7 +1384,8 @@ class BabelRuntimeInterpreter:
                     raise BabelError(f"Line {stmt.line}: DEREF target is not a pointer")
                 pointer.set(self._eval(stmt.expr, env))
             elif isinstance(stmt, SetIndexStmt):
-                self._lookup(stmt.name, env)[self._eval(stmt.index, env)] = self._eval(stmt.expr, env)
+                container = self._lookup(stmt.name, env) if re.fullmatch(r"[A-Za-z_]\w*", stmt.name) else self._eval(stmt.name, env)
+                container[self._eval(stmt.index, env)] = self._eval(stmt.expr, env)
             elif isinstance(stmt, AddStmt):
                 env[stmt.name] = env.get(stmt.name, 0) + self._eval(stmt.expr, env)
             elif isinstance(stmt, AppendStmt):
@@ -1671,6 +1727,36 @@ class PythonGenerator(CodeGenerator):
             lines.extend(self._function(fn))
             lines.append("")
         lines.extend(self._block(main, 0))
+        body = "\n".join(lines)
+        extra: list[str] = []
+        if "_babel_add(" in body:
+            if "def _babel_text" not in body:
+                extra += [
+                    "def _babel_text(value):",
+                    "    if isinstance(value, bool):",
+                    "        return 'true' if value else 'false'",
+                    "    if isinstance(value, float) and value.is_integer() and abs(value) < 1e15:",
+                    "        return str(int(value))",
+                    "    if isinstance(value, (list, tuple)):",
+                    "        return '[' + ', '.join(_babel_text(v) for v in value) + ']'",
+                    "    return str(value)",
+                    "",
+                ]
+            extra += [
+                "def _babel_add(a, b):",
+                "    if isinstance(a, str) or isinstance(b, str):",
+                "        return _babel_text(a) + _babel_text(b)",
+                "    return a + b",
+                "",
+            ]
+        if "_babel_len(" in body and "def _babel_len" not in body:
+            extra += ["def _babel_len(obj):", "    return len(obj)", ""]
+        if extra:
+            head = []
+            if "from typing import Any" in lines[:2]:
+                head = lines[:2]
+                lines = lines[2:]
+            lines = head + extra + lines
         return "\n".join(lines).rstrip() + "\n"
 
     def _class_def(self, stmt: ClassDef) -> list[str]:
@@ -1755,7 +1841,81 @@ class PythonGenerator(CodeGenerator):
                 lines.extend(self._block(stmt.body, indent + 1) or [f"{ind}    pass"])
         return lines
 
+    # -- expressions are emitted from the same tree the interpreter evaluates ------------
+    def _numeric(self, node: tuple) -> bool:
+        kind = node[0]
+        if kind in ("num", "len"):
+            return True
+        if kind == "un":
+            return self._numeric(node[2])
+        if kind == "bin":
+            return node[1] != "+" or (self._numeric(node[2]) and self._numeric(node[3]))
+        return False
+
+    def _py(self, node: tuple) -> str:
+        kind = node[0]
+        if kind == "num":
+            return repr(node[1])
+        if kind == "str":
+            return repr(node[1])
+        if kind == "bool":
+            return "True" if node[1] else "False"
+        if kind == "name":
+            return "self" if node[1] == "this" else node[1]
+        if kind == "list":
+            return "[" + ", ".join(self._py(e) for e in node[1]) + "]"
+        if kind == "dict":
+            return "{" + ", ".join(f"{self._py(k)}: {self._py(v)}" for k, v in node[1]) + "}"
+        if kind == "un":
+            return f"({node[1]}{self._py(node[2])})"
+        if kind == "bin":
+            a, b = self._py(node[2]), self._py(node[3])
+            if node[1] == "+" and not (self._numeric(node[2]) and self._numeric(node[3])):
+                return f"_babel_add({a}, {b})"
+            return f"({a} {node[1]} {b})"
+        if kind == "and":
+            return f"({self._py(node[1])} and {self._py(node[2])})"
+        if kind == "or":
+            return f"({self._py(node[1])} or {self._py(node[2])})"
+        if kind == "not":
+            return f"(not {self._py(node[1])})"
+        if kind == "cmp":
+            out = self._py(node[1])
+            for op, rhs in node[2]:
+                out += f" {op} {self._py(rhs)}"
+            return f"({out})"
+        if kind == "call":
+            return f"{self._py(node[1])}({', '.join(self._py(a) for a in node[2])})"
+        if kind == "attr":
+            return f"{self._py(node[1])}.{node[2]}"
+        if kind == "index":
+            return f"{self._py(node[1])}[{self._py(node[2])}]"
+        if kind == "slice":
+            lo = self._py(node[2]) if node[2] is not None else ""
+            hi = self._py(node[3]) if node[3] is not None else ""
+            return f"{self._py(node[1])}[{lo}:{hi}]"
+        if kind == "new":
+            return f"{node[1]}({', '.join(self._py(a) for a in node[2])})"
+        if kind == "len":
+            return f"_babel_len({self._py(node[1])})"
+        if kind == "range":
+            start, end = self._py(node[1]), self._py(node[2])
+            step = self._py(node[3]) if node[3] is not None else "1"
+            return f"range({start}, {end} + (1 if {step} > 0 else -1), {step})"
+        if kind == "addr":
+            return f"_BabelPointer(locals(), '{node[1]}')"
+        if kind == "deref":
+            return f"({self._py(node[1])}).get()"
+        raise ExprError(f"cannot emit {kind}")
+
     def expr(self, expr: str) -> str:
+        try:
+            return self._py(parse_expression(expr))
+        except ExprError:
+            pass
+        return self._legacy_expr(expr)
+
+    def _legacy_expr(self, expr: str) -> str:
         expr = re.sub(r"\bthis\.", "self.", expr)
         new_expr = parse_new_expr(expr)
         if new_expr:
