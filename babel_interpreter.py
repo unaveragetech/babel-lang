@@ -1990,7 +1990,8 @@ class PythonGenerator(CodeGenerator):
                     base = self._py(target[1])
                     lines.append(f"{ind}_babel_set_attr({base}, {target[2]!r}, {self.expr(stmt.expr)})")
                 else:
-                    lines.append(f"{ind}{re.sub(r'\bthis\.', 'self.', stmt.target)} = {self.expr(stmt.expr)}")
+                    plain_target = re.sub(r"\bthis\.", "self.", stmt.target)
+                    lines.append(f"{ind}{plain_target} = {self.expr(stmt.expr)}")
             elif isinstance(stmt, SetDerefStmt):
                 lines.append(f"{ind}_babel_set_deref({self.expr(stmt.pointer_expr)}, {self.expr(stmt.expr)})")
             elif isinstance(stmt, SetIndexStmt):
