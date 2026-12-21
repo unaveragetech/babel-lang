@@ -1,0 +1,24 @@
+COMMENT only: python,java,rust,c,cpp
+COMMENT Remainder at 64-bit boundaries: normalization must not overflow (JS/TS refuse these literals by design)
+a = 9223372036854775806
+b = 9223372036854775807
+print a % b
+print (0 - a) % b
+print a % (0 - b)
+print (0 - a) % (0 - b)
+m = -9223372036854775808
+print m % -1
+print m % b
+print b % m
+print m % 3
+print b % 3
+print (0 - 7) % 3
+print 7 % (0 - 3)
+print 7.5 % 2
+print (0 - 7.5) % 2
+n: number = b
+print n % 97
+print abs(m + 1)
+print -b
+print b - 1
+print m + b

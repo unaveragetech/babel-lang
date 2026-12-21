@@ -1,0 +1,29 @@
+COMMENT Nested rows keep identity and element contract through iteration
+xs: array[array[int]] = [[1, 2], [3]]
+for each row in xs
+    append 9 to row
+print xs
+ys: array[array[number]] = [[1, 2.0]]
+for each nrow in ys
+    append 3.5 to nrow
+    append 4 to nrow
+print ys
+class Board
+    function init(self, grid: array[array[int]])
+        self.grid = grid
+seed: array[array[int]] = [[5]]
+board = NEW Board WITH seed
+for each brow in board.grid
+    append 6 to brow
+print board.grid
+function make() -> array[array[int]]
+    g: array[array[int]] = [[7]]
+    return g
+zs = make()
+for each zrow in zs
+    append 8 to zrow
+print zs
+for i in 0 to 1
+    irow = xs[i]
+    append 10 to irow
+print xs

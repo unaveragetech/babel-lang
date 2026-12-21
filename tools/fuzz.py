@@ -174,6 +174,13 @@ class Program:
             "nested_w: array[array[int]] = [[1, 2], [3]]\nnested_f: array[array[float]] = nested_w\nnested_row = nested_f[0]\nnested_row[0] = 9.5\nprint nested_w\nprint nested_f",
             "print sum([1, 2, 3]) + min([3, 1, 2]) + max(3.5, 1, 2)",
             "str_a = \"ab\"\nstr_b = str_a\nstr_a = str_a + \"cd\"\nprint str_b\nprint str_a",
+            # Round 5: remainder sign/boundary (JS-safe magnitudes here;
+            # 64-bit boundaries are conformance case 91), nested iteration
+            # contract, number equality/membership with no arithmetic.
+            "print 9007199254740990 % 9007199254740991\nprint (0 - 9007199254740990) % 9007199254740991\nprint 9007199254740990 % (0 - 9007199254740991)\nprint (0 - 7) % 3\nprint 7 % (0 - 3)\nprint (0 - 7.5) % 2",
+            "grid_r: array[array[int]] = [[1, 2], [3]]\nfor each grow_row in grid_r\n    append 9 to grow_row\nprint grid_r",
+            "eq_n: array[number] = [1, 2.5]\nprint 1 in eq_n\nprint 1.0 in eq_n\nprint 2 in eq_n\neq_m: array[number] = [1.0, 2.5]\nprint eq_n == eq_m",
+            "class EdgeP\n    function init(self, x: int)\n        self.x = x\nedge_a = NEW EdgeP WITH 1\nedge_b = NEW EdgeP WITH 1\nprint edge_a == edge_b\nprint edge_a == edge_a\nedge_ps = [edge_a]\nprint edge_b in edge_ps\nprint edge_a in edge_ps",
         ])
         lines = [edge]
         if edge.startswith("exp_neg"):
@@ -228,6 +235,12 @@ ERROR_SHAPES = [
     "xs: array[int] = [1, 2]\nys = xs\nys[0] = 3.5\nprint xs\n",
     "function poke(a)\n    append 3.5 to a\nxs: array[int] = [1, 2]\npoke(xs)\nprint xs\n",
     "xs: array[int] = []\nprint min(xs)\n",
+    # Round 5: nested contract through iteration; boundary overflow.
+    "xs: array[array[int]] = [[1, 2]]\nfor each row in xs\n    append 3.5 to row\nprint xs\n",
+    "xs: array[array[int]] = [[1, 2]]\nfor each row in xs\n    row[0] = 3.5\nprint xs\n",
+    "x = -9223372036854775808\nprint x - 1\n",
+    "x = -9223372036854775808\nprint x * -1\n",
+    "x = 9223372036854775807\nprint x + x\n",
 ]
 
 

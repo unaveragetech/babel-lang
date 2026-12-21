@@ -1,0 +1,26 @@
+COMMENT Number equality and membership with no number arithmetic anywhere
+xs: array[number] = [1, 2.5]
+print 1 in xs
+print 1.0 in xs
+print 2 in xs
+print 2.5 in xs
+ys: array[number] = [1.0, 2.5]
+print xs == ys
+print xs != ys
+print 1 == 1.0
+nested: array[array[number]] = [[1, 2.5]]
+print [1.0, 2.5] in nested
+print nested == [[1.0, 2.5]]
+class P
+    function init(self, x: int)
+        self.x = x
+a = NEW P WITH 1
+b = NEW P WITH 1
+print a == b
+print a == a
+ps = [a]
+print b in ps
+print a in ps
+words = ["a", "b"]
+print "b" in words
+print words == ["a", "b"]

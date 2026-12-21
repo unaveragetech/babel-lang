@@ -73,6 +73,13 @@ ERROR_PROGRAMS = {
     # Checked sum/min/max on every target.
     "sum_overflow": "xs = [9223372036854775807, 1]\nprint sum(xs)\n",
     "min_empty": "xs: array[int] = []\nprint min(xs)\n",
+    # Round 5: nested element contract survives iteration; boundary
+    # arithmetic overflows loudly on every target.
+    "iter_nested_append_violation": "xs: array[array[int]] = [[1, 2]]\nfor each row in xs\n    append 3.5 to row\nprint xs\n",
+    "iter_nested_store_violation": "xs: array[array[int]] = [[1, 2]]\nfor each row in xs\n    row[0] = 3.5\nprint xs\n",
+    "overflow_sub_min": "x = -9223372036854775808\nprint x - 1\n",
+    "overflow_mul_min_neg": "x = -9223372036854775808\nprint x * -1\n",
+    "overflow_add_max": "x = 9223372036854775807\nprint x + x\n",
 }
 
 TARGET_TOOLS = {
