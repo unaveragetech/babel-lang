@@ -57,9 +57,15 @@ list position, range bound and MEM argument. `[1, 2.0]` is
 
 A written `array[T]` annotation puts its element contract on the list
 object itself: mutation through any alias (`ys = xs`, a parameter, a
-class field, a nested list) is checked against `T` on every target, and
-aliases stay aliases — appending a valid element through one name is
-visible through the other. Converting a list to a wider element type
+class field, a nested list, a `for each` loop variable over nested rows)
+is checked against `T` on every target, and aliases stay aliases —
+appending a valid element through one name is visible through the
+other. Remainder takes the sign of the divisor at every magnitude,
+including 64-bit boundaries (`9223372036854775806 % 9223372036854775807`
+is itself, on the targets that carry full 64-bit whole numbers), and
+`number` equality and membership (`1 in [1.0]`, `[1] == [1.0]` as
+`array[number]`) compare by value on every target; class instances
+compare by identity. Converting a list to a wider element type
 (`array[int]` where `array[float]` or `array[number]` is declared, and
 the nested equivalents) copies it, at assignment, parameter and return
 boundaries alike: mutating the converted list never reaches back into
@@ -92,6 +98,11 @@ not print a wrong value. Remaining honest limits:
   for long-running programs; grown list buffers are retained until exit.
 - Very large decimal values may print in different formats per target; the
   value is finite and equal, the spelling may differ.
+- Reusing one loop variable for nested rows of two different declared
+  types (`array[array[int]]` rows, then `array[array[number]]` rows) is
+  refused at compile time on compiled targets — one variable has one
+  type there, and widening it would detach the row from its grid. Use a
+  second loop variable name.
 - An unannotated parameter that receives declared lists of different
   element types (say `array[int]` at one call and `array[float]` at
   another) takes the narrowest contract on compiled targets, so the

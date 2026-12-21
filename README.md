@@ -5,10 +5,10 @@
 <p align="center">
   <a href="https://github.com/unaveragetech/babel-lang/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/unaveragetech/babel-lang/actions/workflows/ci.yml/badge.svg"></a>
   <a href="LICENSE"><img alt="License: SDUC 1.1" src="https://img.shields.io/badge/license-SDUC%201.1-6d28d9"></a>
-  <img alt="Version 0.4.0" src="https://img.shields.io/badge/version-0.4.0-7c3aed">
+  <img alt="Version 0.5.0" src="https://img.shields.io/badge/version-0.5.0-7c3aed">
   <img alt="Python 3.11+" src="https://img.shields.io/badge/runs%20on-Python%203.11%2B-3776ab?logo=python&logoColor=white">
   <img alt="7 targets" src="https://img.shields.io/badge/compiles%20to-7%20languages-2563eb">
-  <img alt="Conformance 87/87" src="https://img.shields.io/badge/conformance-87%2F87%20per%20target-16a34a">
+  <img alt="Conformance 93 cases" src="https://img.shields.io/badge/conformance-93%20cases-16a34a">
   <img alt="Syntax: English-like" src="https://img.shields.io/badge/syntax-English--like-f59e0b">
   <a href="docs/BABEL_USER_GUIDE.md"><img alt="Docs" src="https://img.shields.io/badge/docs-read%20the%20guide-0ea5e9"></a>
 </p>
@@ -171,19 +171,19 @@ Most "compile to X" tools give you a rough translation and wish you luck. Babel 
 
 > **A Babel program means exactly one thing, and every target must agree with it.**
 
-So Babel keeps one reference answer (its own interpreter), and a **conformance suite** of 90 small programs that check every language, on every push, against that answer — plus a fuzzer (`python tools/fuzz.py`) that generates random programs, functions and classes included, and holds every target to the same answer. Division, text joining, negative remainders, how a list is printed, whether two variables share an object. All of it. Today:
+So Babel keeps one reference answer (its own interpreter), and a **conformance suite** of 93 small programs that check every language, on every push, against that answer — plus a fuzzer (`python tools/fuzz.py`) that generates random programs, functions and classes included, and holds every target to the same answer. Division, text joining, negative remainders, how a list is printed, whether two variables share an object. All of it. Today:
 
 | target | passes |
 |---|---|
-| Python | 90 / 90 |
-| JavaScript | 87 / 87 |
-| TypeScript | 87 / 87 |
-| Java | 87 / 87 |
-| Rust | 87 / 87 |
-| C | 87 / 87 |
-| C++ | 87 / 87 |
+| Python | 93 / 93 |
+| JavaScript | 89 / 89 |
+| TypeScript | 89 / 89 |
+| Java | 90 / 90 |
+| Rust | 90 / 90 |
+| C | 90 / 90 |
+| C++ | 90 / 90 |
 
-(Three of the 90 use Python-only features like pointers and dictionaries, so the other targets skip them.)
+(Three of the 93 use Python-only features like pointers and dictionaries, so the other targets skip them; one remainder-boundary case uses full 64-bit literals that JavaScript/TypeScript refuse by design.)
 
 That is why writing Babel is calm. You describe the idea once; the details that differ between languages (how Rust wants ownership spelled, how C wants memory managed, what Java does with a decimal) are Babel's problem, not yours.
 

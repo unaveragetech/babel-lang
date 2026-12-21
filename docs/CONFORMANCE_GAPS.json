@@ -5038,5 +5038,173 @@
   "expected": "ab\nabcd\nx\nxyz\n[abcd, q]\nabcd!\nab?\nab\n12345\n5",
   "actual": "ab\nabcd\nx\nxyz\n[abcd, q]\nabcd!\nab?\nab\n12345\n5",
   "error": ""
+ },
+ {
+  "case": "91_remainder_boundaries",
+  "target": "python",
+  "code": "ok",
+  "expected": "",
+  "actual": "",
+  "error": ""
+ },
+ {
+  "case": "91_remainder_boundaries",
+  "target": "js",
+  "code": "n/a",
+  "expected": "",
+  "actual": "",
+  "error": ""
+ },
+ {
+  "case": "91_remainder_boundaries",
+  "target": "ts",
+  "code": "n/a",
+  "expected": "",
+  "actual": "",
+  "error": ""
+ },
+ {
+  "case": "91_remainder_boundaries",
+  "target": "java",
+  "code": "ok",
+  "expected": "",
+  "actual": "",
+  "error": ""
+ },
+ {
+  "case": "91_remainder_boundaries",
+  "target": "rust",
+  "code": "ok",
+  "expected": "",
+  "actual": "",
+  "error": ""
+ },
+ {
+  "case": "91_remainder_boundaries",
+  "target": "c",
+  "code": "ok",
+  "expected": "",
+  "actual": "",
+  "error": ""
+ },
+ {
+  "case": "91_remainder_boundaries",
+  "target": "cpp",
+  "code": "ok",
+  "expected": "",
+  "actual": "",
+  "error": ""
+ },
+ {
+  "case": "92_nested_iteration_contract",
+  "target": "python",
+  "code": "ok",
+  "expected": "",
+  "actual": "",
+  "error": ""
+ },
+ {
+  "case": "92_nested_iteration_contract",
+  "target": "js",
+  "code": "ok",
+  "expected": "",
+  "actual": "",
+  "error": ""
+ },
+ {
+  "case": "92_nested_iteration_contract",
+  "target": "ts",
+  "code": "ok",
+  "expected": "",
+  "actual": "",
+  "error": ""
+ },
+ {
+  "case": "92_nested_iteration_contract",
+  "target": "java",
+  "code": "ok",
+  "expected": "",
+  "actual": "",
+  "error": ""
+ },
+ {
+  "case": "92_nested_iteration_contract",
+  "target": "rust",
+  "code": "ok",
+  "expected": "",
+  "actual": "",
+  "error": ""
+ },
+ {
+  "case": "92_nested_iteration_contract",
+  "target": "c",
+  "code": "ok",
+  "expected": "",
+  "actual": "",
+  "error": ""
+ },
+ {
+  "case": "92_nested_iteration_contract",
+  "target": "cpp",
+  "code": "ok",
+  "expected": "",
+  "actual": "",
+  "error": ""
+ },
+ {
+  "case": "93_number_equality_membership",
+  "target": "python",
+  "code": "ok",
+  "expected": "",
+  "actual": "",
+  "error": ""
+ },
+ {
+  "case": "93_number_equality_membership",
+  "target": "js",
+  "code": "ok",
+  "expected": "",
+  "actual": "",
+  "error": ""
+ },
+ {
+  "case": "93_number_equality_membership",
+  "target": "ts",
+  "code": "ok",
+  "expected": "",
+  "actual": "",
+  "error": ""
+ },
+ {
+  "case": "93_number_equality_membership",
+  "target": "java",
+  "code": "ok",
+  "expected": "",
+  "actual": "",
+  "error": ""
+ },
+ {
+  "case": "93_number_equality_membership",
+  "target": "rust",
+  "code": "ok",
+  "expected": "",
+  "actual": "",
+  "error": ""
+ },
+ {
+  "case": "93_number_equality_membership",
+  "target": "c",
+  "code": "ok",
+  "expected": "",
+  "actual": "",
+  "error": ""
+ },
+ {
+  "case": "93_number_equality_membership",
+  "target": "cpp",
+  "code": "ok",
+  "expected": "",
+  "actual": "",
+  "error": ""
  }
 ]

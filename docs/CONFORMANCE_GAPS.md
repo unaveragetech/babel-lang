@@ -1,6 +1,6 @@
 # Babel conformance gaps
 
-90 cases x 7 targets.
+93 cases x 7 targets.
 
 | case | python | js | ts | java | rust | c | cpp |
 |---|---|---|---|---|---|---|---|
@@ -95,6 +95,9 @@
 | 88_alias_contract | ok | ok | ok | ok | ok | ok | ok |
 | 89_sum_min_max | ok | ok | ok | ok | ok | ok | ok |
 | 90_string_sharing | ok | ok | ok | ok | ok | ok | ok |
+| 91_remainder_boundaries | ok | n/a | n/a | ok | ok | ok | ok |
+| 92_nested_iteration_contract | ok | ok | ok | ok | ok | ok | ok |
+| 93_number_equality_membership | ok | ok | ok | ok | ok | ok | ok |
 
 ## Failures by target
 
