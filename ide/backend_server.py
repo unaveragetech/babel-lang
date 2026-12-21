@@ -35,7 +35,7 @@ app = Flask(__name__, static_folder=str(STATIC_DIR))
 # page. The IDE frontend is served from this same origin and needs no CORS;
 # wildcard CORS previously let any website the user visited POST programs to
 # /run_interpreter and have them executed locally. Reject non-local Host
-# headers (DNS rebinding) and cross-origin requests outright.
+# headers (DNS rebinding) and anything but exact same-origin requests.
 _LOCAL_HOSTNAMES = {"localhost", "127.0.0.1", "::1"}
 
 
@@ -45,8 +45,20 @@ def _reject_cross_origin():
     if hostname not in _LOCAL_HOSTNAMES:
         return jsonify({"status": "error", "message": "The Babel IDE only answers on localhost."}), 403
     origin = request.headers.get("Origin")
-    if origin and urllib.parse.urlsplit(origin).hostname not in _LOCAL_HOSTNAMES:
-        return jsonify({"status": "error", "message": "Cross-origin requests to the Babel IDE are refused."}), 403
+    if origin:
+        # Exact same-origin: scheme, host and port must all match the
+        # request itself. Another local server on a different port is a
+        # different origin and is refused, like any other website.
+        parsed = urllib.parse.urlsplit(origin)
+        host = urllib.parse.urlsplit(f"//{request.host}")
+        default_port = 443 if request.scheme == "https" else 80
+        same = (
+            parsed.scheme == request.scheme
+            and parsed.hostname == hostname
+            and (parsed.port or default_port) == (host.port or default_port)
+        )
+        if not same:
+            return jsonify({"status": "error", "message": "Cross-origin requests to the Babel IDE are refused."}), 403
     return None
 
 
@@ -892,7 +904,7 @@ def run_interpreter():
 
         try:
             compile_result = subprocess.run(  # nosec B603 - fixed executable and trusted argument vector
-                [sys.executable, str(INTERPRETER), str(source), lang],
+                [sys.executable, str(INTERPRETER), str(source), lang, "-o", str(tmp_path / output_name(lang))],
                 cwd=tmp,
                 capture_output=True,
                 text=True,

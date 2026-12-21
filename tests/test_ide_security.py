@@ -36,10 +36,45 @@ def test_local_requests_still_work(client):
     resp = client.post(
         "/run_interpreter",
         json={"bblText": 'PRINT "hi"', "lang": "python"},
-        headers={"Origin": "http://127.0.0.1:5000"},
+        headers={"Origin": "http://localhost"},
     )
     assert resp.status_code == 200
     assert resp.get_json()["status"] == "ok"
+
+
+def test_mismatched_origin_port_is_refused(client):
+    # Another local server on a different port is a different origin.
+    resp = client.post(
+        "/run_interpreter",
+        json={"bblText": 'PRINT "hi"', "lang": "python"},
+        headers={"Origin": "http://localhost:9999"},
+    )
+    assert resp.status_code == 403
+
+
+def test_mismatched_origin_scheme_and_host_are_refused(client):
+    for origin in ("https://localhost", "http://127.0.0.1"):
+        resp = client.post(
+            "/run_interpreter",
+            json={"bblText": 'PRINT "hi"', "lang": "python"},
+            headers={"Origin": origin},
+        )
+        assert resp.status_code == 403, origin
+
+
+def test_format_escape_is_refused_in_ide(client):
+    # str.format specs can reach private attributes; restricted mode blocks it.
+    resp = client.post(
+        "/run_interpreter",
+        json={"bblText": 'x = "{0.__class__.__name__}".format(3)\nPRINT x', "lang": "python"},
+    )
+    data = resp.get_json()
+    assert data["status"] == "error"
+    resp = client.post(
+        "/run_interpreter",
+        json={"bblText": "IMPORT string\nPRINT 1", "lang": "python"},
+    )
+    assert resp.get_json()["status"] == "error"
 
 
 def test_ide_refuses_import_os(client):

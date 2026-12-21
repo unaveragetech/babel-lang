@@ -5,6 +5,9 @@
     babel check program.bbl          look for mistakes (--strict for more)
     babel program.bbl js             translate to a target and run the result
     babel program.bbl rust           targets: python js ts java rust c cpp
+    babel program.bbl c -o prog.c    write the generated program to prog.c
+                                     (without -o it goes to a fresh temporary
+                                     build directory; your folder is untouched)
     babel setup [--check] [rust|node|java|cc ...]
                                      fetch missing target toolchains, verified
     babel ide                        browser IDE (needs the `ide` extra)

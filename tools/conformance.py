@@ -10,6 +10,12 @@ through every compile target, then reports exactly where each target differs.
     python tools/conformance.py --loose               # treat 4.0 == 4 and True == true as a match
     python tools/conformance.py --coverage            # which language parts no case exercises
     python tools/conformance.py --report gaps.md      # write a markdown gap report (and gaps.json)
+    python tools/conformance.py --allow-skip          # tolerate missing toolchains (default: fail)
+
+Verification fails closed: no cases, unknown/duplicate targets, a missing
+toolchain (skip), a reference failure, or a completed-check count that does
+not match cases x targets all exit non-zero. A green run means every check
+actually ran and agreed.
 
 A case may start with `COMMENT only: python` (or `python,js`) to say the feature
 is deliberately limited to those targets.
@@ -105,7 +111,7 @@ def run_one(path: Path, target: str, expected: str, only: list[str] | None, use_
     except subprocess.TimeoutExpired:
         return Result(name, target, "rerr", expected, "", "timed out")
     out = proc.stdout + "\n" + proc.stderr
-    if "skipped" in out and "not found" in out:
+    if proc.returncode == 2 and "execution skipped" in out and "not found" in out:
         return Result(name, target, "skip", error=first_error(out))
     actual = extract_output(proc.stdout)
     if actual is None or proc.returncode != 0:
@@ -189,7 +195,24 @@ def coverage(paths: list[Path]) -> int:
 SYMBOL = {"ok": "ok", "fmt": "fmt", "diff": "DIFF", "cerr": "CERR", "rerr": "RERR", "skip": "skip", "n/a": " . ", "ref": "REF!"}
 
 
-def main() -> int:
+def verify_complete(results: list[Result], paths: list[Path], targets: list[str]) -> list[str]:
+    """Problems with the run itself, separate from per-case results."""
+    problems = []
+    expected = len(paths) * len(targets)
+    if len(results) != expected:
+        problems.append(f"completed {len(results)} checks, expected {expected} "
+                        f"({len(paths)} cases x {len(targets)} targets)")
+    for t in targets:
+        count = sum(1 for r in results if r.target == t)
+        if count != len(paths):
+            problems.append(f"target {t}: completed {count} checks, expected {len(paths)}")
+    seen = {(r.case, r.target) for r in results}
+    if len(seen) != len(results):
+        problems.append("duplicate checks in results")
+    return problems
+
+
+def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--targets", default=",".join(ALL_TARGETS))
     parser.add_argument("--cases", default="")
@@ -198,17 +221,35 @@ def main() -> int:
     parser.add_argument("--loose", action="store_true")
     parser.add_argument("--coverage", action="store_true")
     parser.add_argument("--report", default="")
+    parser.add_argument("--allow-skip", action="store_true",
+                        help="tolerate targets whose toolchain is missing (default: incomplete = failure)")
     parser.add_argument("--dir", default="", help="run the .bbl programs in this folder instead")
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
+
+    if args.jobs < 1:
+        parser.error("--jobs must be at least 1")
+    targets = [t.strip() for t in args.targets.split(",") if t.strip()]
+    if not targets:
+        parser.error("--targets must name at least one target")
+    unknown = [t for t in targets if t not in ALL_TARGETS]
+    if unknown:
+        parser.error(f"unknown target(s): {', '.join(unknown)}; choose from {', '.join(ALL_TARGETS)}")
+    if len(set(targets)) != len(targets):
+        parser.error("--targets contains duplicates")
 
     case_dir = Path(args.dir).resolve() if args.dir else CASE_DIR
+    if not case_dir.is_dir():
+        print(f"conformance: case directory not found: {case_dir}", file=sys.stderr)
+        return 2
     paths = sorted(case_dir.glob("*.bbl"))
     if args.cases:
         wanted = [w.strip() for w in args.cases.split(",") if w.strip()]
         paths = [p for p in paths if any(w in p.stem for w in wanted)]
+    if not paths:
+        print("conformance: no cases matched; refusing to report success on zero checks", file=sys.stderr)
+        return 2
     if args.coverage:
         return coverage(sorted(CASE_DIR.glob("*.bbl")))
-    targets = [t.strip() for t in args.targets.split(",") if t.strip()]
 
     with futures.ThreadPoolExecutor(args.jobs) as pool:
         refs = dict(zip([p.stem for p in paths], pool.map(reference, paths)))
@@ -242,6 +283,13 @@ def main() -> int:
         total = sum(counted.values())
         print(f"{t:7} {counted.get('ok', 0)}/{total} ok   " + "  ".join(f"{k}={v}" for k, v in sorted(counted.items()) if k != "ok"))
 
+    incomplete = verify_complete(results, paths, targets)
+    for problem in incomplete:
+        print(f"conformance: INCOMPLETE: {problem}", file=sys.stderr)
+    skipped = [r for r in results if r.code == "skip"]
+    if skipped and not args.allow_skip:
+        print(f"conformance: INCOMPLETE: {len(skipped)} check(s) skipped (missing toolchain); "
+              "install it or pass --allow-skip to tolerate", file=sys.stderr)
     failing = [r for r in results if effective(r) not in ("ok", "n/a", "skip")]
     if args.details:
         print("\n--- details ---")
@@ -271,6 +319,8 @@ def main() -> int:
         out.write_text("\n".join(lines), encoding="utf-8")
         out.with_suffix(".json").write_text(json.dumps([dataclasses.asdict(r) for r in results], indent=1), encoding="utf-8")
         print(f"\nreport written to {out}")
+    if incomplete or (skipped and not args.allow_skip):
+        return 1
     return 1 if failing else 0
 
 

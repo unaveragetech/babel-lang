@@ -181,18 +181,31 @@ def _parse_shasums(text: str, filename: str) -> Optional[str]:
     """Find `filename` in a SHASUMS256.txt / .sha256 style listing.
 
     Lines look like `<hex>  <name>` or `<hex> *<name>`; a lone hex digest
-    (single-file .sha256) is also accepted.
+    (single-file .sha256) is also accepted. Duplicate entries for the same
+    file must agree: conflicting digests are ambiguous and abort, rather
+    than silently trusting whichever came first.
     """
+    found: set[str] = set()
     for line in text.splitlines():
         parts = line.split()
-        if not parts or not _HEX64.match(parts[0]):
+        if not parts:
             continue
         if len(parts) == 1:
-            return parts[0]
+            if _HEX64.match(parts[0]):
+                found.add(parts[0].lower())
+            continue
         name = parts[1].lstrip("*").removeprefix("./")
         if name == filename or Path(name).name == filename:
-            return parts[0]
-    return None
+            if not _HEX64.match(parts[0]):
+                raise ChecksumError(
+                    f"checksum entry for {filename} is malformed; refusing to use the download"
+                )
+            found.add(parts[0].lower())
+    if len(found) > 1:
+        raise ChecksumError(
+            f"conflicting checksum entries for {filename}; refusing to use the download"
+        )
+    return found.pop() if found else None
 
 
 def _fetch_text(url: str) -> str:
@@ -201,7 +214,7 @@ def _fetch_text(url: str) -> str:
 
 
 def _fetch_archive(url: str, name: str, dest: Path, ext: str, sha256: Optional[str] = None) -> None:
-    TOOLCHAIN.mkdir(exist_ok=True)
+    TOOLCHAIN.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory() as tmp:
         archive = Path(tmp) / f"{name}{ext}"
         _download(url, archive, name)
@@ -225,7 +238,7 @@ def _installer_triple() -> str:
 def install_rust() -> bool:
     host = _installer_triple()
     url = f"https://static.rust-lang.org/rustup/dist/{host}/rustup-init{_EXE}"
-    TOOLCHAIN.mkdir(exist_ok=True)
+    TOOLCHAIN.mkdir(parents=True, exist_ok=True)
     expected = _parse_shasums(_fetch_text(url + ".sha256"), f"rustup-init{_EXE}")
     with tempfile.TemporaryDirectory() as tmp:
         installer = Path(tmp) / f"rustup-init{_EXE}"
@@ -254,7 +267,7 @@ def install_node() -> bool:
         return False
     _say("  installing TypeScript ...")
     ts_home = TOOLCHAIN / "ts"
-    ts_home.mkdir(exist_ok=True)
+    ts_home.mkdir(parents=True, exist_ok=True)
     r = subprocess.run([npm, "install", "--prefix", str(ts_home), "typescript", "--no-audit", "--no-fund"],  # nosec B603
                        check=False, capture_output=True, text=True)
     return r.returncode == 0
@@ -336,8 +349,12 @@ def ensure_rust(quiet: bool = False) -> Optional[str]:
 
 def main(argv: Optional[list[str]] = None) -> int:
     args = list(sys.argv[1:] if argv is None else argv)
+    unknown_flags = [a for a in args if a.startswith("-") and a != "--check"]
+    if unknown_flags:
+        print(f"unknown flag(s): {', '.join(unknown_flags)}; usage: babel setup [--check] [{'|'.join(COMPONENTS)} ...]")
+        return 2
     check = "--check" in args
-    names = [a for a in args if not a.startswith("-")] or list(COMPONENTS)
+    names = list(dict.fromkeys(a for a in args if not a.startswith("-"))) or list(COMPONENTS)
     unknown = [n for n in names if n not in COMPONENTS]
     if unknown:
         print(f"unknown component(s): {', '.join(unknown)}; choose from {', '.join(COMPONENTS)}")

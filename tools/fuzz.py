@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import argparse
 import random
+import re
 import shutil
 import subprocess  # nosec B404 - runs our own conformance tool
 import sys
@@ -141,43 +142,137 @@ class Program:
         var = f"i{depth}"
         return [f"{indent}for {var} in 1 to {r.randint(0, 4)}", f"{inner}print {var} + a"] + self.statement(inner, depth + 1)
 
+    def _edge_block(self) -> list[str]:
+        """Defined-behaviour edges: numeric limits, negative exponents,
+        evaluation order, captured loop bounds. Every target must agree."""
+        r = self.r
+        edge = r.choice([
+            "print 9007199254740991 - 1",
+            "print 4503599627370495 * 2 + 1",
+            "print 9007199254740991 % 97",
+            f"print {r.randint(1, 50)} / {r.randint(1, 9)} + 0.5",
+            "print (-3) ** 3",
+            "print 2 ** 10",
+            "print [1, 2] + [3] + [4, 5]",
+            f"exp_neg = 0 - {r.randint(1, 4)}",
+        ])
+        lines = [edge]
+        if edge.startswith("exp_neg"):
+            lines.append("print 2 ** exp_neg")
+        lines += [
+            "ticks = [0]",
+            "function tick(step)",
+            "    ticks[0] = ticks[0] + step",
+            "    return ticks[0]",
+            "function pair2(p, q)",
+            "    return p * 100 + q",
+            "print pair2(tick(1), tick(10))",
+            "print ticks[0]",
+            "grow = [10, 20, 30]",
+            "for gi in 0 to LENGTH OF grow - 1",
+            "    append 99 to grow",
+            "    print grow[gi]",
+            "print LENGTH OF grow",
+            "snap = [1, 2]",
+            "for each sv in snap",
+            "    append 9 to snap",
+            "    print sv",
+            "print LENGTH OF snap",
+        ]
+        return lines
+
     def source(self) -> str:
         body: list[str] = []
         for _ in range(self.r.randint(4, 10)):
             body += self.statement("", 0)
+        body += self._edge_block()
         tail = ['print "" + a + " " + b + " " + c + " " + xs']
         if self.with_class:
             tail.append("print c1.describe()")
         return "\n".join(self.lines + body + tail) + "\n"
 
 
-def main() -> int:
-    parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    parser.add_argument("--count", type=int, default=30)
-    parser.add_argument("--seed", type=int, default=None)
-    parser.add_argument("--targets", default="python,js,ts,java,rust,c,cpp")
-    args = parser.parse_args()
-    seed = args.seed if args.seed is not None else random.randrange(1_000_000)
-    print(f"fuzz: {args.count} programs from seed {seed}")
+def _parse_summary(output: str, targets: list[str]) -> dict[str, tuple[int, int, int]]:
+    """{target: (ok, total, skip)} from conformance summary lines."""
+    summary: dict[str, tuple[int, int, int]] = {}
+    for line in output.splitlines():
+        m = re.match(r"^(\w+)\s+(\d+)/(\d+) ok(?:\s+skip=(\d+))?", line.strip())
+        if m and m.group(1) in targets:
+            summary[m.group(1)] = (int(m.group(2)), int(m.group(3)), int(m.group(4) or 0))
+    return summary
 
-    with tempfile.TemporaryDirectory() as tmp:
-        for n in range(args.count):
-            Path(tmp, f"fuzz_{seed + n}.bbl").write_text(Program(seed + n).source(), encoding="utf-8")
-        run = subprocess.run(  # nosec B603 - fixed argv
-            [sys.executable, str(ROOT / "tools" / "conformance.py"), "--dir", tmp, "--targets", args.targets, "--details"],
-            capture_output=True, text=True, encoding="utf-8", errors="replace", check=False,
-        )
-        print(run.stdout)
-        bad = {line.split()[1].rstrip(":") for line in run.stdout.splitlines() if line.startswith("[") and "fuzz_" in line}
-        if not bad:
-            print("fuzz: every target agreed with the interpreter")
-            return 0
-        keep = ROOT / "fuzz_failures"
-        keep.mkdir(exist_ok=True)
-        for name in bad:
-            shutil.copy(Path(tmp, f"{name}.bbl"), keep / f"{name}.bbl")
-        print(f"fuzz: {len(bad)} program(s) disagreed; saved in {keep}")
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--count", type=int, default=40)
+    parser.add_argument("--seed", type=int, default=1)
+    parser.add_argument("--targets", default="python,js,ts,java,rust,c,cpp")
+    parser.add_argument("--keep", action="store_true", help="keep the generated programs")
+    parser.add_argument("--jobs", type=int, default=8)
+    args = parser.parse_args(argv)
+
+    if args.count < 1:
+        parser.error("--count must be at least 1; zero programs verify nothing")
+    if args.jobs < 1:
+        parser.error("--jobs must be at least 1")
+    targets = [t.strip() for t in args.targets.split(",") if t.strip()]
+    if not targets:
+        parser.error("--targets must name at least one target")
+
+    work = Path(tempfile.mkdtemp(prefix="babel-fuzz-"))
+    for i in range(args.count):
+        (work / f"fuzz_{args.seed}_{i:04d}.bbl").write_text(Program(args.seed + i).source(), encoding="utf-8")
+    generated = sorted(work.glob("*.bbl"))
+    if len(generated) != args.count:
+        print(f"fuzz: generated {len(generated)} programs, expected {args.count}", file=sys.stderr)
         return 1
+
+    cmd = [sys.executable, str(ROOT / "tools" / "conformance.py"),
+           "--dir", str(work), "--targets", ",".join(targets),
+           "--jobs", str(args.jobs), "--details"]
+    try:
+        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=3600)  # nosec B603 - fixed argv
+    except subprocess.TimeoutExpired:
+        print("fuzz: conformance run timed out; that is a failure, not a pass", file=sys.stderr)
+        return 1
+    output = proc.stdout + proc.stderr
+    print(output)
+
+    problems: list[str] = []
+    if proc.returncode != 0:
+        problems.append(f"conformance subprocess exited {proc.returncode}")
+    summary = _parse_summary(output, targets)
+    for t in targets:
+        if t not in summary:
+            problems.append(f"target {t}: no summary line; checks did not complete")
+            continue
+        ok, total, skip = summary[t]
+        if total != args.count:
+            problems.append(f"target {t}: completed {total} checks, expected {args.count}")
+        if skip:
+            problems.append(f"target {t}: {skip} check(s) skipped (missing toolchain)")
+        if ok != total:
+            problems.append(f"target {t}: {ok}/{total} ok")
+
+    failing = sorted({line.split()[0] for line in output.splitlines()
+                      if line.startswith("fuzz_") and " ok" not in line})
+    if problems or failing:
+        keep_dir = ROOT / "fuzz-failures"
+        keep_dir.mkdir(exist_ok=True)
+        for name in failing:
+            src = work / f"{name}.bbl"
+            if src.exists():
+                shutil.copy(src, keep_dir / src.name)
+        for problem in problems:
+            print(f"fuzz: INCOMPLETE/FAILED: {problem}", file=sys.stderr)
+        print(f"failing programs saved under {keep_dir}")
+        return 1
+    print(f"all {args.count} generated programs agree on {', '.join(targets)}")
+    if not args.keep:
+        shutil.rmtree(work, ignore_errors=True)
+    else:
+        print(f"generated programs kept in {work}")
+    return 0
 
 
 if __name__ == "__main__":

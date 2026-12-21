@@ -35,3 +35,12 @@ def test_generated_programs_are_strict_clean_and_run():
         source = fuzz.Program(seed).source()
         assert interp.check(source, strict=True) == [], (seed, source)
         assert interp.run(source), seed  # prints something, never crashes
+
+
+def test_generator_covers_edge_shapes():
+    sources = [fuzz.Program(seed).source() for seed in range(60)]
+    joined = "\n".join(sources)
+    for shape in ("pair2(tick(1), tick(10))", "append 99 to grow",
+                  "for each sv in snap", "9007199254740991", "2 ** exp_neg",
+                  "[1, 2] + [3]"):
+        assert shape in joined, shape

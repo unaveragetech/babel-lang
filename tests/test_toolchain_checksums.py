@@ -105,3 +105,36 @@ def test_toolchain_dir_override_and_fallback(tmp_path):
     assert toolchain._default_toolchain_dir(tmp_path, {}) == tmp_path / "toolchain"
     assert toolchain._default_toolchain_dir(Path("/nonexistent-root-xyz"), {}) == \
         Path.home() / ".cache" / "babel-lang" / "toolchain"
+
+
+def test_parse_shasums_rejects_conflicting_duplicates():
+    good, other = "a" * 64, "b" * 64
+    text = f"{good}  node.tar.xz\n{other}  node.tar.xz\n"
+    with pytest.raises(toolchain.ChecksumError, match="conflicting"):
+        toolchain._parse_shasums(text, "node.tar.xz")
+    # A lone digest disagreeing with the named entry is also a conflict.
+    with pytest.raises(toolchain.ChecksumError, match="conflicting"):
+        toolchain._parse_shasums(f"{other}\n{good}  node.tar.xz\n", "node.tar.xz")
+    # Identical duplicates are fine.
+    assert toolchain._parse_shasums(f"{good}  node.tar.xz\n{good}  node.tar.xz\n", "node.tar.xz") == good
+
+
+def test_parse_shasums_rejects_malformed_entry_for_target():
+    with pytest.raises(toolchain.ChecksumError, match="malformed"):
+        toolchain._parse_shasums("nothex  node.tar.xz\n", "node.tar.xz")
+
+
+def test_fetch_archive_creates_nested_toolchain_dir(tmp_path, monkeypatch):
+    payload = b"archive bytes"
+    nested = tmp_path / "deep" / "deeper" / "toolchain"
+    monkeypatch.setattr(toolchain, "TOOLCHAIN", nested)
+    monkeypatch.setattr(toolchain, "_download", lambda url, dest, label: Path(dest).write_bytes(payload))
+    monkeypatch.setattr(toolchain, "_unpack", lambda archive, dest: None)
+    toolchain._fetch_archive("https://example.invalid/x.zip", "node", nested / "node", ".zip",
+                             sha256=_digest(payload))
+    assert nested.is_dir()
+
+
+def test_setup_rejects_unknown_flags():
+    assert toolchain.main(["--bogus"]) == 2
+    assert toolchain.main(["--check", "--bogus"]) == 2
