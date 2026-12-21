@@ -45,6 +45,9 @@ class CLike(Emitter):
         node = tree(s.expr)
         self.w(f"{self.name(s.name)} = {self.val(node, t)};")
 
+    def concat_own_first(self, parts: list) -> str:
+        return self.concat(parts)
+
     def attr_code(self, base_code: str, field: str) -> str:
         return f"{base_code}.{self.name(field)}"
 
@@ -67,7 +70,7 @@ class CLike(Emitter):
             result = FLOAT if FLOAT in (t, et) else INT
             code = self.coerce(self.arith("+", self.name(s.name), t, self.expr(node), et), result, t)
         elif t == STRING or et == STRING:
-            code = self.coerce(self.concat([(self.name(s.name), t), (self.expr(node), et)]), STRING, t)
+            code = self.coerce(self.concat_own_first([(self.name(s.name), t), (self.expr(node), et)]), STRING, t)
         elif is_list(t) and is_list(et):
             code = self.coerce(self.list_concat(self.name(s.name), self.expr(node), t), et, t)
         else:
@@ -429,6 +432,17 @@ class JavaEmitter(CLike):
             "_babel_list_to_number_f": ["static ArrayList<_BabelNumber> _babel_list_to_number_f(ArrayList<Double> v) { ArrayList<_BabelNumber> r = new ArrayList<_BabelNumber>(); for (Double x : v) { r.add(_babel_num_f(x)); } return r; }"],
             "_babel_list_number_to_int": ["static ArrayList<Long> _babel_list_number_to_int(ArrayList<_BabelNumber> v) { ArrayList<Long> r = new ArrayList<Long>(); for (_BabelNumber x : v) { r.add(_babel_num_to_int(x)); } return r; }"],
             "_babel_list_number_to_double": ["static ArrayList<Double> _babel_list_number_to_double(ArrayList<_BabelNumber> v) { ArrayList<Double> r = new ArrayList<Double>(); for (_BabelNumber x : v) { r.add(_babel_num_to_float(x)); } return r; }"],
+            "_babel_list_builtins": [
+                "static long _babel_sum_int(ArrayList<Long> xs) { long t = 0; for (long v : xs) { t = _babel_add_i(t, v); } return t; }",
+                "static double _babel_sum_float(ArrayList<Double> xs) { double t = 0; for (double v : xs) { t = _babel_add_f(t, v); } return t; }",
+                "static _BabelNumber _babel_sum_number(ArrayList<_BabelNumber> xs) { _BabelNumber t = _babel_num_i(0); for (_BabelNumber v : xs) { t = _babel_num_add(t, v); } return t; }",
+                "static long _babel_min_int(ArrayList<Long> xs) { if (xs.isEmpty()) { throw new IllegalArgumentException(\"min() of an empty list\"); } long m = xs.get(0); for (long v : xs) { if (v < m) { m = v; } } return m; }",
+                "static long _babel_max_int(ArrayList<Long> xs) { if (xs.isEmpty()) { throw new IllegalArgumentException(\"max() of an empty list\"); } long m = xs.get(0); for (long v : xs) { if (v > m) { m = v; } } return m; }",
+                "static double _babel_min_float(ArrayList<Double> xs) { if (xs.isEmpty()) { throw new IllegalArgumentException(\"min() of an empty list\"); } double m = xs.get(0); for (double v : xs) { if (v < m) { m = v; } } return m; }",
+                "static double _babel_max_float(ArrayList<Double> xs) { if (xs.isEmpty()) { throw new IllegalArgumentException(\"max() of an empty list\"); } double m = xs.get(0); for (double v : xs) { if (v > m) { m = v; } } return m; }",
+                "static _BabelNumber _babel_min_number(ArrayList<_BabelNumber> xs) { if (xs.isEmpty()) { throw new IllegalArgumentException(\"min() of an empty list\"); } _BabelNumber m = xs.get(0); for (_BabelNumber v : xs) { m = _babel_num_min(m, v); } return m; }",
+                "static _BabelNumber _babel_max_number(ArrayList<_BabelNumber> xs) { if (xs.isEmpty()) { throw new IllegalArgumentException(\"max() of an empty list\"); } _BabelNumber m = xs.get(0); for (_BabelNumber v : xs) { m = _babel_num_max(m, v); } return m; }",
+            ],
         }
 
     def params_code(self, info: FuncInfo) -> str:
@@ -616,11 +630,19 @@ class JavaEmitter(CLike):
             if t == NUMBER:
                 return self.num_abs(a[0])
             return f"_babel_abs_i({a[0]})" if t == INT else f"Math.abs({a[0]})"
+        if fname == "sum":
+            return self.list_builtin(fname, args)
+        if fname in ("min", "max"):
+            if len(args) == 1 and is_list(self.tt(args[0])):
+                return self.list_builtin(fname, args)
         if fname in ("min", "max"):
             types = [self.tt(x) for x in args]
             if NUMBER in types:
                 return self.num_minmax(fname, a, types)
-            return f"Math.{fname}({', '.join(a)})"
+            out = a[0]
+            for c in a[1:]:
+                out = f"Math.{fname}({out}, {c})"
+            return out
         return super().call_builtin(fname, args)
 
 
@@ -883,6 +905,17 @@ class CppEmitter(CLike):
             "_babel_contains": [
                 "template <class T> bool _babel_contains(const std::shared_ptr<std::vector<T>>& v, const T& x) { for (const auto& e : *v) { if (_babel_eq(e, x)) { return true; } } return false; }",
             ],
+            "_babel_list_builtins": [
+                "long long _babel_sum_int(const std::shared_ptr<std::vector<long long>>& xs) { long long t = 0; for (long long v : *xs) { t = _babel_add_i(t, v); } return t; }",
+                "double _babel_sum_float(const std::shared_ptr<std::vector<double>>& xs) { double t = 0; for (double v : *xs) { t = _babel_add_f(t, v); } return t; }",
+                "_BabelNumber _babel_sum_number(const std::shared_ptr<std::vector<_BabelNumber>>& xs) { _BabelNumber t = _babel_num_i(0); for (_BabelNumber v : *xs) { t = _babel_num_add(t, v); } return t; }",
+                "long long _babel_min_int(const std::shared_ptr<std::vector<long long>>& xs) { if (xs->empty()) { _babel_die(\"min() of an empty list\"); } long long m = (*xs)[0]; for (long long v : *xs) { if (v < m) { m = v; } } return m; }",
+                "long long _babel_max_int(const std::shared_ptr<std::vector<long long>>& xs) { if (xs->empty()) { _babel_die(\"max() of an empty list\"); } long long m = (*xs)[0]; for (long long v : *xs) { if (v > m) { m = v; } } return m; }",
+                "double _babel_min_float(const std::shared_ptr<std::vector<double>>& xs) { if (xs->empty()) { _babel_die(\"min() of an empty list\"); } double m = (*xs)[0]; for (double v : *xs) { if (v < m) { m = v; } } return m; }",
+                "double _babel_max_float(const std::shared_ptr<std::vector<double>>& xs) { if (xs->empty()) { _babel_die(\"max() of an empty list\"); } double m = (*xs)[0]; for (double v : *xs) { if (v > m) { m = v; } } return m; }",
+                "_BabelNumber _babel_min_number(const std::shared_ptr<std::vector<_BabelNumber>>& xs) { if (xs->empty()) { _babel_die(\"min() of an empty list\"); } _BabelNumber m = (*xs)[0]; for (_BabelNumber v : *xs) { m = _babel_num_min(m, v); } return m; }",
+                "_BabelNumber _babel_max_number(const std::shared_ptr<std::vector<_BabelNumber>>& xs) { if (xs->empty()) { _babel_die(\"max() of an empty list\"); } _BabelNumber m = (*xs)[0]; for (_BabelNumber v : *xs) { m = _babel_num_max(m, v); } return m; }",
+            ],
         }
 
     def params_code(self, info: FuncInfo) -> str:
@@ -1027,6 +1060,9 @@ class CppEmitter(CLike):
     def x_attr(self, n: tuple) -> str:
         return f"{self.expr(n[1])}->{self.name(n[2])}"
 
+    def concat_own_first(self, parts: list) -> str:
+        return self.concat(parts)
+
     def attr_code(self, base_code: str, field: str) -> str:
         return f"{base_code}->{self.name(field)}"
 
@@ -1078,14 +1114,23 @@ class CppEmitter(CLike):
             if t == NUMBER:
                 return self.num_abs(a[0])
             return f"_babel_abs_i({a[0]})" if t == INT else f"std::abs({a[0]})"
+        if fname == "sum":
+            return self.list_builtin(fname, args)
+        if fname in ("min", "max"):
+            if len(args) == 1 and is_list(self.tt(args[0])):
+                return self.list_builtin(fname, args)
         if fname in ("min", "max"):
             types = [self.tt(x) for x in args]
             if NUMBER in types:
                 return self.sequenced_codes(items, a, lambda c: self.num_minmax(fname, c, types))
             if FLOAT in types:
-                codes = [f"(double)({c})" if t == INT else c for c, t in zip(a, types)]
-                return self.sequenced_codes(items, codes, lambda c: f"std::{fname}({', '.join(c)})")
-            return self.sequenced_codes(items, a, lambda c: f"std::{fname}({', '.join(c)})")
+                a = [f"(double)({c})" if t == INT else c for c, t in zip(a, types)]
+            def fold(codes):
+                out = codes[0]
+                for c in codes[1:]:
+                    out = f"std::{fname}({out}, {c})"
+                return out
+            return self.sequenced_codes(items, a, fold)
         return super().call_builtin(fname, args)
 
 
@@ -1115,7 +1160,7 @@ _C_HELPERS: dict[str, list[str]] = {
     # Retained intermediate buffers from geometric list growth sum to a
     # bounded multiple of the final size.
     "_babel_alloc": [
-        "typedef struct _BabelAlloc { struct _BabelAlloc* next; size_t size; } _BabelAlloc;",
+        "typedef struct _BabelAlloc { struct _BabelAlloc* next; size_t size; long refs; } _BabelAlloc;",
         "static _BabelAlloc* _babel_arena_head = NULL;",
         "static void _babel_arena_free_all(void) {",
         "    while (_babel_arena_head) { _BabelAlloc* next = _babel_arena_head->next; free(_babel_arena_head); _babel_arena_head = next; }",
@@ -1124,7 +1169,7 @@ _C_HELPERS: dict[str, list[str]] = {
         "    size_t payload = n ? n : 1;",
         "    _BabelAlloc* block = (_BabelAlloc*) malloc(sizeof(_BabelAlloc) + payload);",
         '    if (!block) { fprintf(stderr, "out of memory\\n"); exit(1); }',
-        "    block->size = payload;",
+        "    block->size = payload;\n    block->refs = 1;",
         "    block->next = _babel_arena_head;",
         "    _babel_arena_head = block;",
         "    if (!block->next) { atexit(_babel_arena_free_all); }",
@@ -1211,10 +1256,31 @@ _C_HELPERS: dict[str, list[str]] = {
         "static bool _babel_num_eq(_BabelNumber a, _BabelNumber b) { return _babel_num_cmp(a, b) == 0; }",
     ],
     "_babel_dup": ["static char* _babel_dup(const char* s) { size_t n = strlen(s); char* r = (char*) _babel_alloc(n + 1); memcpy(r, s, n + 1); return r; }"],
+    # Strings are arena blocks with a refcount in the header. Sharing a
+    # string (assignment, argument, field, list element, return) retains
+    # it; _babel_cat_own may then grow a uniquely-owned string in place
+    # (geometric capacity), which keeps frame-building loops
+    # `line = line + pixel` linear instead of quadratic. A shared string
+    # is never mutated: cat_own copies it first. Every Babel string is an
+    # arena block (literals are duplicated at emission), so the header
+    # read in retain/cat_own is always valid.
+    "_babel_retain": ["static char* _babel_retain(char* s) { ((_BabelAlloc*) s - 1)->refs++; return s; } /* _babel_alloc */"],
     "_babel_cat": [
         "static char* _babel_cat(const char* a, const char* b) {",
         "    size_t n = strlen(a), m = strlen(b);",
-        "    char* r = (char*) _babel_alloc(n + m + 1);",
+        "    size_t cap = n + m + 1;",
+        "    if (cap < 2 * (n + 1)) { cap = 2 * (n + 1); }",
+        "    char* r = (char*) _babel_alloc(cap);",
+        "    memcpy(r, a, n); memcpy(r + n, b, m + 1);",
+        "    return r;",
+        "}",
+        "static char* _babel_cat_own(char* a, const char* b) {",
+        "    size_t n = strlen(a), m = strlen(b);",
+        "    _BabelAlloc* hdr = (_BabelAlloc*) a - 1;",
+        "    if (hdr->refs == 1 && hdr->size >= n + m + 1) { memmove(a + n, b, m + 1); return a; }",
+        "    size_t cap = n + m + 1;",
+        "    if (cap < 2 * (n + 1)) { cap = 2 * (n + 1); }",
+        "    char* r = (char*) _babel_alloc(cap);",
         "    memcpy(r, a, n); memcpy(r + n, b, m + 1);",
         "    return r;",
         "}",
@@ -1286,13 +1352,14 @@ _C_HELPERS: dict[str, list[str]] = {
     "BABEL_STR_EQ": ["#define BABEL_STR_EQ(a, b) (strcmp((a), (b)) == 0)"],
     "BABEL_STR_TEXT": ["#define BABEL_STR_TEXT(s) (s)"],
     "BABEL_OBJ_TEXT": ['#define BABEL_OBJ_TEXT(p) _babel_dup("<object>")'],
+    "BABEL_IDENTITY": ["#define BABEL_IDENTITY(x) (x)"],
     "BABEL_LIST": [
-        "#define BABEL_LIST(Name, T, TEXT, EQ) \\",
+        "#define BABEL_LIST(Name, T, TEXT, EQ, RETAIN) \\",
         "    typedef struct { T* data; int len; int cap; } Name; \\",
         "    static Name* Name##_new(void) { return (Name*) _babel_calloc(1, sizeof(Name)); } \\",
         "    static void Name##_push(Name* l, T v) { \\",
         "        if (l->len >= l->cap) { l->cap = l->cap ? l->cap * 2 : 4; l->data = (T*) _babel_realloc(l->data, sizeof(T) * l->cap); } \\",
-        "        l->data[l->len++] = v; \\",
+        "        l->data[l->len++] = RETAIN(v); \\",
         "    } \\",
         "    static Name* Name##_from(T* items, int n) { Name* l = Name##_new(); for (int i = 0; i < n; i++) { Name##_push(l, items[i]); } return l; } \\",
         "    static Name* Name##_concat(Name* a, Name* b) { Name* l = Name##_new(); for (int i = 0; i < a->len; i++) { Name##_push(l, a->data[i]); } for (int i = 0; i < b->len; i++) { Name##_push(l, b->data[i]); } return l; } \\",
@@ -1302,10 +1369,10 @@ _C_HELPERS: dict[str, list[str]] = {
         "    static char* _babel_text_##Name(Name* l) { \\",
         '        char* out = _babel_dup("["); \\',
         "        for (int i = 0; i < l->len; i++) { \\",
-        '            if (i > 0) { out = _babel_cat(out, ", "); } \\',
-        "            out = _babel_cat(out, TEXT(l->data[i])); \\",
+        '            if (i > 0) { out = _babel_cat_own(out, ", "); } \\',
+        "            out = _babel_cat_own(out, TEXT(l->data[i])); \\",
         "        } \\",
-        '        return _babel_cat(out, "]"); \\',
+        '        return _babel_cat_own(out, "]"); \\',
         "    }",
     ],
 }
@@ -1322,6 +1389,17 @@ _C_RANGE_HELPERS: dict[str, list[str]] = {
     "MEM_NEW": ["static List_int* MEM_NEW(long long n) { if (n < 0) { fprintf(stderr, \"MEM_NEW size cannot be negative\\n\"); exit(1); } List_int* l = List_int_new(); for (long long i = 0; i < n; i++) { List_int_push(l, 0); } return l; }"],
     "MEM_GET": ["static long long MEM_GET(List_int* b, long long i) { if (i < 0 || i >= b->len) { fprintf(stderr, \"MEM_GET position %lld is out of range\\n\", i); exit(1); } return b->data[i]; }"],
     "MEM_SET": ["static long long MEM_SET(List_int* b, long long i, long long v) { if (i < 0 || i >= b->len) { fprintf(stderr, \"MEM_SET position %lld is out of range\\n\", i); exit(1); } b->data[i] = v; return v; }"],
+    "_babel_list_builtins": [
+        "static long long _babel_sum_int(List_int* xs) { long long t = 0; for (int i = 0; i < xs->len; i++) { t = _babel_add_i(t, xs->data[i]); } return t; }",
+        "static double _babel_sum_float(List_double* xs) { double t = 0; for (int i = 0; i < xs->len; i++) { t = _babel_add_f(t, xs->data[i]); } return t; }",
+        "static _BabelNumber _babel_sum_number(List_number* xs) { _BabelNumber t = _babel_num_i(0); for (int i = 0; i < xs->len; i++) { t = _babel_num_add(t, xs->data[i]); } return t; }",
+        "static long long _babel_min_int(List_int* xs) { if (xs->len == 0) { _babel_die(\"min() of an empty list\"); } long long m = xs->data[0]; for (int i = 0; i < xs->len; i++) { if (xs->data[i] < m) { m = xs->data[i]; } } return m; }",
+        "static long long _babel_max_int(List_int* xs) { if (xs->len == 0) { _babel_die(\"max() of an empty list\"); } long long m = xs->data[0]; for (int i = 0; i < xs->len; i++) { if (xs->data[i] > m) { m = xs->data[i]; } } return m; }",
+        "static double _babel_min_float(List_double* xs) { if (xs->len == 0) { _babel_die(\"min() of an empty list\"); } double m = xs->data[0]; for (int i = 0; i < xs->len; i++) { if (xs->data[i] < m) { m = xs->data[i]; } } return m; }",
+        "static double _babel_max_float(List_double* xs) { if (xs->len == 0) { _babel_die(\"max() of an empty list\"); } double m = xs->data[0]; for (int i = 0; i < xs->len; i++) { if (xs->data[i] > m) { m = xs->data[i]; } } return m; }",
+        "static _BabelNumber _babel_min_number(List_number* xs) { if (xs->len == 0) { _babel_die(\"min() of an empty list\"); } _BabelNumber m = xs->data[0]; for (int i = 0; i < xs->len; i++) { m = _babel_num_min(m, xs->data[i]); } return m; }",
+        "static _BabelNumber _babel_max_number(List_number* xs) { if (xs->len == 0) { _babel_die(\"max() of an empty list\"); } _BabelNumber m = xs->data[0]; for (int i = 0; i < xs->len; i++) { m = _babel_num_max(m, xs->data[i]); } return m; }",
+    ],
 }
 
 
@@ -1342,7 +1420,7 @@ class CEmitter(CLike):
     def __init__(self, program: Any):
         super().__init__(program)
         self._tmp = 0
-        self.lists: dict[str, tuple[str, str, str]] = {}   # name -> (C element type, text fn, eq macro)
+        self.lists: dict[str, tuple[str, str, str, str]] = {}  # name -> (elem type, text fn, eq, retain)
         self.conversions: dict[str, tuple[str, str, str]] = {}  # fn -> (src list, dst list, elem conv)
 
     def tmp(self, prefix: str) -> str:
@@ -1370,7 +1448,8 @@ class CEmitter(CLike):
         else:
             raise CodegenError("this kind of list is not supported on the C target")
         if name not in self.lists:
-            self.lists[name] = (self.tn(elem), text, eq)
+            retain = "_babel_retain" if elem == STRING else "BABEL_IDENTITY"
+            self.lists[name] = (self.tn(elem), text, eq, retain)
         return name
 
     ln = lname
@@ -1402,7 +1481,7 @@ class CEmitter(CLike):
         if t == NUMBER:
             return "_babel_num_i(0)"
         if t == STRING:
-            return '""'
+            return '_babel_dup("")'
         if t == BOOL:
             return "false"
         if is_list(t):
@@ -1434,7 +1513,7 @@ class CEmitter(CLike):
             if is_list(t):
                 self.w(f"{self.tn(t)} {self.name(name)} = NULL;")
                 globals_to_init.append((name, t))
-            elif t == NUMBER:
+            elif t == NUMBER or t == STRING:
                 self.w(f"{self.tn(t)} {self.name(name)};")
                 globals_to_init.append((name, t))
             else:
@@ -1466,16 +1545,17 @@ class CEmitter(CLike):
         body = "\n".join(self.out).rstrip()
         if re.search(r"\b(_babel_range|MEM_NEW|MEM_GET|MEM_SET)\b", body):
             self.lname(("list", INT))
-        defs = [f"BABEL_LIST({name}, {ctype}, {text}, {eq})" for name, (ctype, text, eq) in self.lists.items()]
+        defs = [f"BABEL_LIST({name}, {ctype}, {text}, {eq}, {retain})" for name, (ctype, text, eq, retain) in self.lists.items()]
         conv_defs = [f"BABEL_LIST_CONVERT({fn}, {src}, {dst}, {conv})"
                      for fn, (src, dst, conv) in self.conversions.items()]
         defs = defs + conv_defs
         used = body + "\n" + "\n".join(defs) + ("\nBABEL_LIST _babel_alloc" if defs else "")
         if "_babel_calloc" in body:
             used += "\n_babel_alloc"
+        range_lines = self.gate(_C_RANGE_HELPERS, body)
+        used += "\n" + "\n".join(range_lines)
         scalar = {n: h for n, h in _C_HELPERS.items()}
         scalar_lines = self.gate(scalar, used)
-        range_lines = self.gate(_C_RANGE_HELPERS, body)
         typedefs = [f"typedef struct {cls.name} {cls.name};" for cls in self.ty.classes.values()]
         head = _C_HEAD + [""] + scalar_lines + [""] + typedefs + [""] + defs + [""] + range_lines
         return "\n".join(head) + "\n\n" + body + "\n"
@@ -1518,9 +1598,64 @@ class CEmitter(CLike):
             self.w("}")
             self.w()
 
+    # -- string sharing (copy-on-write; see _babel_cat_own) ------------------
+    def _share(self, node: tuple, code: str, t: Any) -> str:
+        """Retain an existing string being shared into a new owner."""
+        if t != STRING:
+            return code
+        if node[0] in ("name", "attr") or (node[0] == "index" and self.tt(node[1]) != STRING):
+            return f"_babel_retain({code})"
+        return code
+
+    def x_str(self, n: tuple) -> str:
+        return f"_babel_dup({self.str_lit(n[1])})"
+
+    def s_AssignStmt(self, s: Any) -> None:
+        t = self.scope.vars.get(s.name)
+        node = tree(s.expr)
+        if t == STRING and node[0] == "bin" and node[1] == "+":
+            # s = s + piece + ... grows the uniquely-owned string in place.
+            rights = []
+            cur = node
+            while cur[0] == "bin" and cur[1] == "+":
+                rights.append(cur[3])
+                cur = cur[2]
+            if cur[0] == "name" and cur[1] == s.name:
+                code = self.name(s.name)
+                for right in reversed(rights):
+                    rt = self.tt(right)
+                    piece = self.expr(right) if rt == STRING else self.show(self.expr(right), rt)
+                    code = f"_babel_cat_own({code}, {piece})"
+                self.w(f"{self.name(s.name)} = {code};")
+                return
+        code = self._share(node, self.val(node, t), t)
+        self.w(f"{self.name(s.name)} = {code};")
+
+    def s_SetAttrStmt(self, s: Any) -> None:
+        node = tree(s.expr)
+        target = tree(s.target)
+        if target[0] == "attr":
+            tt = self.tt(target)
+            items = [(target[1], None), (node, tt)]
+            self.w(self.sequenced(items, lambda c: f"{self.attr_code(c[0], target[2])} = {self._share(node, c[1], tt)}") + ";")
+        else:
+            self.w(f"{self.expr(target)} = {self._share(node, self.val(node, self.tt(target)), self.tt(target))};")
+
+    def call_user(self, fname: str, args: list[tuple]) -> str:
+        info = self.ty.funcs[fname]
+        items = [(a, p[1]) for a, p in zip(args, info.params)]
+        def build(codes):
+            shared = [self._share(a, c, p[1]) for a, c, p in zip(args, codes, info.params)]
+            return f"{self.name(fname)}({', '.join(shared)})"
+        return self.sequenced(items, build)
+
     def s_ReturnStmt(self, s: Any) -> None:
         if self.scope.cls and self.scope.name.lower() in ("init", "constructor"):
             self.w("return self;")
+            return
+        if s.expr and self.scope.ret == STRING:
+            node = tree(s.expr)
+            self.w(f"return {self._share(node, self.val(node, STRING), STRING)};")
             return
         super().s_ReturnStmt(s)
 
@@ -1530,7 +1665,7 @@ class CEmitter(CLike):
         bt = self.tt(base)
         elem = bt[1] if is_list(bt) else INT
         items = [(base, None), (tree(s.index), INT), (value, elem)]
-        self.w(self.sequenced(items, lambda c: f"*{self.lname(bt)}_at({c[0]}, {c[1]}) = {c[2]}") + ";")
+        self.w(self.sequenced(items, lambda c: f"*{self.lname(bt)}_at({c[0]}, {c[1]}) = {self._share(value, c[2], elem)}") + ";")
 
     def s_AppendStmt(self, s: Any) -> None:
         value = tree(s.expr)
@@ -1567,7 +1702,10 @@ class CEmitter(CLike):
         self.w(f"int {count} = {holder}->len;")
         self.w(f"for (int {idx} = 0; {idx} < {count}; {idx}++) {{")
         self.level += 1
-        self.w(f"{var} = {self.coerce(f'{holder}->data[{idx}]', lt[1], vt)};")
+        elem_code = self.coerce(f"{holder}->data[{idx}]", lt[1], vt)
+        if vt == STRING and lt[1] == STRING:
+            elem_code = f"_babel_retain({elem_code})"
+        self.w(f"{var} = {elem_code};")
 
     def bad_value(self, code: str, dst: Any, msg: str) -> str:
         import json as _json
@@ -1641,10 +1779,16 @@ class CEmitter(CLike):
         cls = self.ty.classes[n[1]]
         params = cls.init.params if cls.init else []
         items = [(a, p[1]) for a, p in zip(n[2], params)]
-        return self.sequenced(items, lambda c: f"{n[1]}_new({', '.join(c)})")
+        def build(codes):
+            shared = [self._share(a, c, p[1]) for a, c, p in zip(n[2], codes, params)]
+            return f"{n[1]}_new({', '.join(shared)})"
+        return self.sequenced(items, build)
 
     def x_attr(self, n: tuple) -> str:
         return f"{self.expr(n[1])}->{self.name(n[2])}"
+
+    def concat_own_first(self, parts: list) -> str:
+        return self.concat(parts)
 
     def attr_code(self, base_code: str, field: str) -> str:
         return f"{base_code}->{self.name(field)}"
@@ -1658,8 +1802,17 @@ class CEmitter(CLike):
     def concat(self, parts: list) -> str:
         pieces = [code if t == STRING else self.show(code, t) for code, t in parts]
         out = pieces[0]
+        for i, piece in enumerate(pieces[1:]):
+            # First join copies (the left string may be shared); the
+            # intermediate result is uniquely owned, so later joins grow.
+            out = f"_babel_cat({out}, {piece})" if i == 0 else f"_babel_cat_own({out}, {piece})"
+        return out
+
+    def concat_own_first(self, parts: list) -> str:
+        pieces = [code if t == STRING else self.show(code, t) for code, t in parts]
+        out = pieces[0]
         for piece in pieces[1:]:
-            out = f"_babel_cat({out}, {piece})"
+            out = f"_babel_cat_own({out}, {piece})"
         return out
 
     def compare_codes(self, op: str, left: tuple, a: str, right: tuple, b: str) -> str:
@@ -1712,12 +1865,21 @@ class CEmitter(CLike):
             if t == NUMBER:
                 return self.num_abs(a[0])
             return f"({'fabs' if t == FLOAT else '_babel_abs_i'}({a[0]}))"
+        if fname == "sum" or (fname in ("min", "max") and len(args) == 1 and is_list(self.tt(args[0]))):
+            for elem in (INT, FLOAT, NUMBER):
+                self.lname(("list", elem))
+            return self.list_builtin(fname, args)
         if fname in ("min", "max"):
             types = [self.tt(x) for x in args]
             if NUMBER in types:
                 return self.sequenced_codes(items, a, lambda c: self.num_minmax(fname, c, types))
             op = "<" if fname == "min" else ">"
-            return self.sequenced_codes(items, a, lambda c: f"(({c[0]}) {op} ({c[1]}) ? ({c[0]}) : ({c[1]}))")
+            def fold(codes):
+                out = codes[0]
+                for c in codes[1:]:
+                    out = f"(({out}) {op} ({c}) ? ({out}) : ({c}))"
+                return out
+            return self.sequenced_codes(items, a, fold)
         return super().call_builtin(fname, args)
 
 

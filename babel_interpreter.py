@@ -19,6 +19,7 @@ import types
 from typing import Any, Optional
 
 from babel_expr import (
+    BabelList,
     Context as ExprContext,
     ExprError,
     ExprNameError,
@@ -1399,7 +1400,7 @@ class BabelRuntimeInterpreter:
         count = self._mem_int(size, "MEM_NEW size")
         if count < 0:
             raise BabelError("MEM_NEW size cannot be negative")
-        return [0 for _ in range(count)]
+        return BabelList([0] * count, elem="int")
 
     def _mem_get(self, buf: Any, idx: Any) -> Any:
         pos = self._mem_int(idx, "MEM_GET position")
@@ -1507,19 +1508,34 @@ class BabelRuntimeInterpreter:
                 raise bad()
             return value
         if isinstance(t, tuple) and t[0] == "list":
+            if isinstance(value, range):
+                value = BabelList(value)
             if not isinstance(value, list):
                 raise bad()
+            existing = getattr(value, "_babel_elem", None)
+            if existing is not None and ("list", existing) == t:
+                return value  # already validated under this contract: O(1)
             checked = [self._check_typed(v, t[1], what + " element", line) for v in value]
-            if any(c is not v for c, v in zip(checked, value)):
-                # Widening converted elements: a converted list is a new
-                # list, as on the typed targets; the original is untouched.
-                return checked
+            if existing is not None or any(c is not v for c, v in zip(checked, value)) \
+                    or not isinstance(value, BabelList):
+                # Widening (or any element-type change) converts: the
+                # converted list is a new object carrying the new contract,
+                # as on the typed targets; the original is untouched.
+                return BabelList(checked, elem=t[1])
+            value._babel_elem = t[1]
             return value
         if isinstance(t, tuple) and t[0] == "obj":
             entry = self._instance_classes.get(id(value))
             if entry is None or entry[1] != t[1]:
                 raise bad()
             return value
+        return value
+
+    def _check_mutation(self, container: Any, value: Any, line: int) -> Any:
+        """Enforce the element contract a list object carries, through any alias."""
+        elem = getattr(container, "_babel_elem", None)
+        if elem is not None:
+            return self._check_typed(value, elem, "list element", line)
         return value
 
     def _annotation_of(self, env: dict[str, Any], name: str) -> Any:
@@ -1622,6 +1638,8 @@ class BabelRuntimeInterpreter:
                     declared = self._annotation_of(env, stmt.name)
                     if isinstance(declared, tuple) and declared[0] == "list":
                         value = self._check_typed(value, declared[1], f"`{stmt.name}` element", stmt.line)
+                if isinstance(container, list):
+                    value = self._check_mutation(container, value, stmt.line)
                 try:
                     container[index] = value
                 except IndexError:
@@ -1639,14 +1657,16 @@ class BabelRuntimeInterpreter:
             elif isinstance(stmt, AppendStmt):
                 value = self._eval(stmt.expr, env)
                 if "." in stmt.name:
-                    self._eval(stmt.name, env).append(value)
+                    container = self._eval(stmt.name, env)
                 else:
                     declared = self._annotation_of(env, stmt.name)
                     if isinstance(declared, tuple) and declared[0] == "list":
                         value = self._check_typed(value, declared[1], f"`{stmt.name}` element", stmt.line)
                     if stmt.name not in env and stmt.name not in self._globals:
-                        env[stmt.name] = []
-                    self._lookup(stmt.name, env).append(value)
+                        env[stmt.name] = BabelList()
+                    container = self._lookup(stmt.name, env)
+                value = self._check_mutation(container, value, stmt.line)
+                container.append(value)
             elif isinstance(stmt, PrintStmt):
                 self.output.append(self._eval_print(stmt.expr, env))
             elif isinstance(stmt, ReturnStmt):
@@ -1926,7 +1946,7 @@ class PythonGenerator(CodeGenerator):
                     "",
                     "def _babel_join(*parts, _isa=isinstance, _num=(int, float), _bool=bool):",
                     "    if len(parts) > 1 and all(_isa(p, _num) and not _isa(p, _bool) for p in parts):",
-                    "        return _babel_text(sum(parts))",
+                    "        return _babel_text(_babel_check(sum(parts)))",
                     "    return ''.join(_babel_text(part) for part in parts)",
                     "",
                 ]
@@ -1988,7 +2008,7 @@ class PythonGenerator(CodeGenerator):
                     "    count = _babel_mem_int(size, 'MEM_NEW size')",
                     "    if count < 0:",
                     "        raise ValueError('MEM_NEW size cannot be negative')",
-                    "    return [0 for _ in range(count)]",
+                    "    return _BabelList([0] * count, 'array[int]')",
                     "",
                     "def MEM_GET(buf, idx):",
                     "    pos = _babel_mem_int(idx, 'MEM_GET position')",
@@ -2027,7 +2047,7 @@ class PythonGenerator(CodeGenerator):
         # Checked arithmetic and friends, emitted only when used. These carry
         # the same error contract as the interpreter: signed 64-bit whole
         # numbers, division by zero is an error, decimals stay finite.
-        if re.search(r"_babel_(add|sub|mul|div|mod|pow|neg|abs|range|snapshot|set_index|set_attr|typed)\(", body):
+        if re.search(r"(_babel_(add|sub|mul|div|mod|pow|neg|abs|range|snapshot|set_index|set_attr|typed|append|sum)\(|_BabelList\(|MEM_NEW\()", body):
             if "def _babel_text" not in body:
                 extra += [
                     "def _babel_text(value, _isa=isinstance, _bool=bool, _float=float, _int=int, _str=str, _seq=(list, tuple)):",
@@ -2041,6 +2061,22 @@ class PythonGenerator(CodeGenerator):
                     "",
                 ]
             extra += [
+                "class _BabelList(list):",
+                "    # A list carrying a written element contract ('array[int]')",
+                "    # in _babel_elem: mutation through any alias is checked, and",
+                "    # re-validating the same contract is O(1) (Rounds 3 R3-04/R3-07).",
+                "    __slots__ = ('_babel_elem',)",
+                "    def __init__(self, values=(), elem=None):",
+                "        super().__init__(values)",
+                "        self._babel_elem = elem",
+                "    def __add__(self, other):",
+                "        if isinstance(other, list):",
+                "            return _BabelList(list(self) + list(other))",
+                "        return NotImplemented",
+                "    def __getitem__(self, index):",
+                "        result = super().__getitem__(index)",
+                "        return _BabelList(result) if isinstance(index, slice) else result",
+                "",
                 "def _babel_check(value, _type=type, _int=int, _float=float, _isa=isinstance, _complex=complex):",
                 "    if _type(value) is _int and not -9223372036854775808 <= value <= 9223372036854775807:",
                 "        raise OverflowError('whole number overflow: whole numbers must fit in signed 64 bits')",
@@ -2059,7 +2095,7 @@ class PythonGenerator(CodeGenerator):
                 "    if _isa(a, _str) or _isa(b, _str):",
                 "        return _babel_text(a) + _babel_text(b)",
                 "    if _isa(a, _list) and _isa(b, _list):",
-                "        return a + b",
+                "        return _BabelList(list(a) + list(b))",
                 "    if _isa(a, _list) or _isa(b, _list):",
                 "        raise TypeError('a list can only be added to another list (or joined to text)')",
                 "    return _babel_check(a + b)",
@@ -2135,13 +2171,31 @@ class PythonGenerator(CodeGenerator):
                 "    return _range(start, end + (1 if step > 0 else -1), step)",
                 "",
                 "def _babel_snapshot(values, _isa=isinstance, _list=list):",
-                "    return _list(values) if _isa(values, _list) else values",
+                "    return _BabelList(values) if _isa(values, _list) else values",
                 "",
-                "def _babel_set_index(container, index, value, _type=type, _int=int):",
-                "    if _type(container) is list and _type(index) is not _int:",
+                "def _babel_set_index(container, index, value, _type=type, _int=int, _isa=isinstance, _list=list):",
+                "    if _isa(container, _list) and _type(index) is not _int:",
                 "        raise TypeError('a list position must be a whole number')",
+                "    tag = getattr(container, '_babel_elem', None)",
+                "    if tag is not None:",
+                "        value = _babel_typed(value, tag[6:-1], 'list element')",
                 "    container[index] = value",
                 "    return value",
+                "",
+                "def _babel_append(container, value):",
+                "    tag = getattr(container, '_babel_elem', None)",
+                "    if tag is not None:",
+                "        value = _babel_typed(value, tag[6:-1], 'list element')",
+                "    container.append(value)",
+                "    return container",
+                "",
+                "def _babel_sum(values):",
+                "    total = 0",
+                "    for value in values:",
+                "        if type(value) not in (int, float):",
+                "            raise TypeError('sum() needs a list of numbers')",
+                "        total = _babel_check(total + value)",
+                "    return total",
                 "",
                 "def _babel_set_attr(obj, name, value, _setattr=setattr):",
                 "    _setattr(obj, name, value)",
@@ -2181,12 +2235,20 @@ class PythonGenerator(CodeGenerator):
                 "            raise bad()",
                 "        return value",
                 "    if low.startswith('array[') and spec.endswith(']'):",
+                "        if isinstance(value, range):",
+                "            value = _BabelList(value)",
                 "        if not isinstance(value, list):",
                 "            raise bad()",
+                "        tag = getattr(value, '_babel_elem', None)",
+                "        if tag is not None and tag == low.replace(' ', ''):",
+                "            return value  # already validated under this contract: O(1)",
                 "        elem = spec[6:-1]",
                 "        checked = [_babel_typed(v, elem, what + ' element') for v in value]",
-                "        if any(c is not v for c, v in zip(checked, value)):",
-                "            return checked",
+                "        if tag is not None or any(c is not v for c, v in zip(checked, value)) or type(value) is not _BabelList:",
+                "            # Widening converts to a new list with the new contract;",
+                "            # the original list and its contract are untouched.",
+                "            return _BabelList(checked, low.replace(' ', ''))",
+                "        value._babel_elem = low.replace(' ', '')",
                 "        return value",
                 "    cls = globals().get(spec)",
                 "    if isinstance(cls, type):",
@@ -2285,7 +2347,7 @@ class PythonGenerator(CodeGenerator):
                 spec = self._annotated[-1].get(stmt.name, "")
                 if spec.lower().startswith("array[") and spec.endswith("]"):
                     value_code = self._typed(value_code, spec[6:-1], f"`{stmt.name}` element")
-                lines.append(f"{ind}{stmt.name}.append({value_code})")
+                lines.append(f"{ind}_babel_append({self.expr(stmt.name)}, {value_code})")
             elif isinstance(stmt, PrintStmt):
                 lines.append(f"{ind}print({self.print_expr(stmt.expr)})")
             elif isinstance(stmt, ReturnStmt):
@@ -2365,7 +2427,7 @@ class PythonGenerator(CodeGenerator):
         if kind == "name":
             return "self" if node[1] == "this" else node[1]
         if kind == "list":
-            return "[" + ", ".join(self._py(e) for e in node[1]) + "]"
+            return "_BabelList([" + ", ".join(self._py(e) for e in node[1]) + "])"
         if kind == "dict":
             return "{" + ", ".join(f"{self._py(k)}: {self._py(v)}" for k, v in node[1]) + "}"
         if kind == "un":
@@ -2393,6 +2455,8 @@ class PythonGenerator(CodeGenerator):
         if kind == "call":
             if node[1][0] == "name" and node[1][1] == "abs" and len(node[2]) == 1:
                 return f"_babel_abs({self._py(node[2][0])})"
+            if node[1][0] == "name" and node[1][1] == "sum" and len(node[2]) == 1:
+                return f"_babel_sum({self._py(node[2][0])})"
             return f"{self._py(node[1])}({', '.join(self._py(a) for a in node[2])})"
         if kind == "attr":
             if imports_restricted() and node[2] in RESTRICTED_ATTRS:
@@ -3505,7 +3569,7 @@ def _run_output_file(output_file: str, lang: str, build_dir: Path) -> int:
             print("rustc not found. Rust execution skipped. Run: python tools/get_rust.py")
             return 2
         exe = str(build_dir / f"{source_path.stem}_rust.exe")
-        compile_proc = _run_command([rustc, str(source_path), "-o", exe], cwd=cwd)
+        compile_proc = _run_command([rustc, "-O", str(source_path), "-o", exe], cwd=cwd)
         if compile_proc.returncode != 0 or not Path(exe).exists():
             print("Rust compilation failed:")
             print(compile_proc.stderr.strip() or compile_proc.stdout.strip())
@@ -3515,15 +3579,19 @@ def _run_output_file(output_file: str, lang: str, build_dir: Path) -> int:
         is_c = lang == "c" or output_file.endswith(".c")
         exe = str(build_dir / f"{source_path.stem}_{'c' if is_c else 'cpp'}.exe")
         compile_commands = []
+        # Optimized builds: generated code is checked arithmetic and helper
+        # calls, which -O0 leaves un-inlined (measured ~10x slower on
+        # numeric workloads). Sanitizer builds keep -O1 -g for diagnostics.
+        opt = ["-O1", "-g"] if os.environ.get("BABEL_SANITIZE") else ["-O2"]
         if is_c:
             for compiler, std in ((shutil.which("gcc"), "-std=c11"), (shutil.which("clang"), "-std=c11")):
                 if compiler:
-                    compile_commands.append([compiler, str(source_path), std, "-O0", "-o", exe])
+                    compile_commands.append([compiler, str(source_path), std, *opt, "-o", exe])
                     compile_commands.append([compiler, str(source_path), "-o", exe])
         else:
             for compiler in (shutil.which("g++"), shutil.which("clang++")):
                 if compiler:
-                    compile_commands.append([compiler, str(source_path), "-std=c++17", "-O0", "-o", exe])
+                    compile_commands.append([compiler, str(source_path), "-std=c++17", *opt, "-o", exe])
                     compile_commands.append([compiler, str(source_path), "-o", exe])
         if not compile_commands:
             print(f"{'gcc or clang' if is_c else 'g++ or clang++'} not found. "

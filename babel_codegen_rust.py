@@ -178,6 +178,17 @@ _HELPERS: dict[str, list[str]] = {
         "    Rc::new(RefCell::new(v.borrow().iter().map(|x| f(x)).collect()))",
         "}",
     ],
+    "_babel_list_builtins": [
+        "fn _babel_sum_int(xs: &Rc<RefCell<Vec<i64>>>) -> i64 { let mut t = 0; for v in xs.borrow().iter() { t = _babel_add_i(t, *v); } t }",
+        "fn _babel_sum_float(xs: &Rc<RefCell<Vec<f64>>>) -> f64 { let mut t = 0.0; for v in xs.borrow().iter() { t = _babel_add_f(t, *v); } t }",
+        "fn _babel_sum_number(xs: &Rc<RefCell<Vec<_BabelNumber>>>) -> _BabelNumber { let mut t = _babel_num_i(0); for v in xs.borrow().iter() { t = _babel_num_add(t, *v); } t }",
+        "fn _babel_min_int(xs: &Rc<RefCell<Vec<i64>>>) -> i64 { let xs = xs.borrow(); if xs.is_empty() { panic!(\"min() of an empty list\"); } let mut m = xs[0]; for v in xs.iter() { if *v < m { m = *v; } } m }",
+        "fn _babel_max_int(xs: &Rc<RefCell<Vec<i64>>>) -> i64 { let xs = xs.borrow(); if xs.is_empty() { panic!(\"max() of an empty list\"); } let mut m = xs[0]; for v in xs.iter() { if *v > m { m = *v; } } m }",
+        "fn _babel_min_float(xs: &Rc<RefCell<Vec<f64>>>) -> f64 { let xs = xs.borrow(); if xs.is_empty() { panic!(\"min() of an empty list\"); } let mut m = xs[0]; for v in xs.iter() { if *v < m { m = *v; } } m }",
+        "fn _babel_max_float(xs: &Rc<RefCell<Vec<f64>>>) -> f64 { let xs = xs.borrow(); if xs.is_empty() { panic!(\"max() of an empty list\"); } let mut m = xs[0]; for v in xs.iter() { if *v > m { m = *v; } } m }",
+        "fn _babel_min_number(xs: &Rc<RefCell<Vec<_BabelNumber>>>) -> _BabelNumber { let xs = xs.borrow(); if xs.is_empty() { panic!(\"min() of an empty list\"); } let mut m = xs[0]; for v in xs.iter() { m = _babel_num_min(m, *v); } m }",
+        "fn _babel_max_number(xs: &Rc<RefCell<Vec<_BabelNumber>>>) -> _BabelNumber { let xs = xs.borrow(); if xs.is_empty() { panic!(\"max() of an empty list\"); } let mut m = xs[0]; for v in xs.iter() { m = _babel_num_max(m, *v); } m }",
+    ],
 }
 
 
@@ -714,12 +725,19 @@ class RustEmitter(Emitter):
             if t == INT:
                 return f"_babel_abs_i({a[0]})"
             return f"(({a[0]}) as {cast}).abs()"
+        if fname == "sum" or (fname in ("min", "max") and len(args) == 1 and is_list(self.tt(args[0]))):
+            elem = self.tt(args[0])[1] or INT
+            name = {INT: "int", FLOAT: "float", NUMBER: "number"}[elem]
+            return f"_babel_{fname}_{name}(&{self.val(args[0], ('list', elem))})"
         if fname in ("min", "max"):
             types = [self.tt(x) for x in args]
             if NUMBER in types:
                 return self.num_minmax(fname, a, types)
             cast = "f64" if FLOAT in types else "i64"
-            return f"(({a[0]}) as {cast}).{fname}(({a[1]}) as {cast})"
+            out = f"(({a[0]}) as {cast})"
+            for c in a[1:]:
+                out = f"{out}.{fname}(({c}) as {cast})"
+            return out
         return super().call_builtin(fname, args)
 
 

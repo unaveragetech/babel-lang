@@ -367,6 +367,31 @@ def parse_expression(text: str) -> tuple:
 # Evaluation
 # ---------------------------------------------------------------------------
 
+class BabelList(list):
+    """A Babel list. When it carries a written element contract
+    (`xs: array[int] = ...`), `_babel_elem` holds that element type and
+    mutation through any alias is checked against it: the contract
+    belongs to the object, not to the variable name (Round 3 R3-04).
+    Untagged lists behave exactly like plain lists."""
+
+    __slots__ = ("_babel_elem",)
+
+    def __init__(self, values=(), elem=None):
+        super().__init__(values)
+        self._babel_elem = elem
+
+    def __add__(self, other):
+        if isinstance(other, list):
+            return BabelList(list(self) + list(other))
+        return NotImplemented
+
+    def __getitem__(self, index):
+        result = super().__getitem__(index)
+        if isinstance(index, slice):
+            return BabelList(result)
+        return result
+
+
 def show(value: Any) -> str:
     """How Babel prints a value: true/false, whole numbers without .0, [a, b] lists."""
     if isinstance(value, str):
@@ -410,7 +435,7 @@ def _add(left: Any, right: Any) -> Any:
     if isinstance(left, str) or isinstance(right, str):
         return show(left) + show(right)
     if isinstance(left, list) and isinstance(right, list):
-        return left + right  # a new list; the operands are not changed
+        return BabelList(list(left) + list(right))  # a new list; operands unchanged
     if isinstance(left, list) or isinstance(right, list):
         raise ExprError("a list can only be added to another list (or joined to text)")
     return check_number(left + right)
@@ -581,7 +606,7 @@ def evaluate(node: tuple, ctx: Context) -> Any:
         hi = evaluate(node[3], ctx) if node[3] is not None else None
         return evaluate(node[1], ctx)[lo:hi]
     if kind == "list":
-        return [evaluate(e, ctx) for e in node[1]]
+        return BabelList(evaluate(e, ctx) for e in node[1])
     if kind == "dict":
         return {evaluate(k, ctx): evaluate(v, ctx) for k, v in node[1]}
     if kind == "new":
