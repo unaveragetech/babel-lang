@@ -212,7 +212,10 @@ class Emitter:
         self.w("}")
 
     def cond(self, text: str) -> str:
-        return self.expr(tree(text))
+        node = tree(text)
+        if self.tt(node) != BOOL:
+            raise CodegenError("a condition must be true/false, not a number or text")
+        return self.expr(node)
 
     def s_CallStmt(self, s: Any) -> None:
         if "." in s.name:
@@ -282,6 +285,8 @@ class Emitter:
         return self.name(n[1])
 
     def x_un(self, n: tuple) -> str:
+        if self.tt(n[2]) not in (INT, FLOAT, NUMBER):
+            raise CodegenError("true/false is not a number: a sign needs a number")
         if n[1] == "-" and n[2][0] == "num" and n[2][1] == 2 ** 63:
             return self.int64_min()
         if n[1] == "-" and self.tt(n[2]) == INT:
@@ -297,12 +302,18 @@ class Emitter:
         return f"(-{a})"
 
     def x_not(self, n: tuple) -> str:
+        if self.tt(n[1]) != BOOL:
+            raise CodegenError("NOT needs a true/false value")
         return f"(!{self.expr(n[1])})"
 
     def x_and(self, n: tuple) -> str:
+        if self.tt(n[1]) != BOOL or self.tt(n[2]) != BOOL:
+            raise CodegenError("AND needs true/false on both sides")
         return f"({self.expr(n[1])} && {self.expr(n[2])})"
 
     def x_or(self, n: tuple) -> str:
+        if self.tt(n[1]) != BOOL or self.tt(n[2]) != BOOL:
+            raise CodegenError("OR needs true/false on both sides")
         return f"({self.expr(n[1])} || {self.expr(n[2])})"
 
     def x_cmp(self, n: tuple) -> str:
@@ -323,36 +334,77 @@ class Emitter:
             left_code = temps[i + 1]
         return "(" + " && ".join(parts) + ")"
 
+    @staticmethod
+    def _common_type(a: Any, b: Any) -> Any:
+        """The type two values are compared as, or None when they can never
+        be equal (bool vs number, text vs number, list vs scalar...).
+        Numeric types meet at `number`, so [1, 2] == [1.0, 2.0] compares
+        element by element without converting through a lossy or
+        erroring intermediate (Round 6 R5-04)."""
+        if a == b:
+            return a
+        if a in (INT, FLOAT, NUMBER) and b in (INT, FLOAT, NUMBER):
+            return NUMBER
+        if is_list(a) and is_list(b):
+            elem = Emitter._common_type(a[1], b[1])
+            return ("list", elem) if elem is not None else None
+        return None
+
+    def false_after(self, a: str, b: str) -> str:
+        """`false`, after working out both operands (JS/C/C++ comma)."""
+        return f"({a}, {b}, false)"
+
+    def eq_code(self, lt: Any, a: str, rt: Any, b: str) -> str:
+        return f"({a} {self.cmp_op('==')} {b})"
+
     def compare_codes(self, op: str, left: tuple, a: str, right: tuple, b: str) -> str:
         lt, rt = self.tt(left), self.tt(right)
         if op in ("in", "not in"):
-            if rt != STRING and is_list(rt):
-                a = self.coerce(a, lt, rt[1])
-            code = self.str_contains(b, a) if rt == STRING else self.contains(b, rt, a)
+            if rt == STRING:
+                code = self.str_contains(b, a) if lt == STRING else self.false_after(a, b)
+                return code if op == "in" else f"(!{code})"
+            if not is_list(rt):
+                raise CodegenError("IN needs a list or text on its right side")
+            common = self._common_type(lt, rt[1])
+            if common is None:
+                # 1 in [true] is false: booleans are not numbers, and an
+                # item of the wrong kind is simply not a member.
+                code = self.false_after(a, b)
+            else:
+                seq_type = ("list", common)
+                seq = self.coerce(b, rt, seq_type)
+                item = self.coerce(a, lt, common)
+                code = self.contains(seq, seq_type, item)
             return code if op == "in" else f"(!{code})"
-        if op in ("==", "!=") and is_list(lt):
-            if is_list(rt) and lt != rt:
-                if self._list_convertible(rt, lt):
-                    b = self.coerce(b, rt, lt)
-                elif self._list_convertible(lt, rt):
-                    a = self.coerce(a, lt, rt)
-                else:
-                    return "false" if op == "==" else "true"
-            code = self.list_eq_codes(left, a, b)
+        if op in ("==", "!="):
+            common = self._common_type(lt, rt)
+            if common is None:
+                # true == 1 is false on every target, never a compile
+                # error and never Python's bool-is-int accident.
+                code = self.false_after(a, b)
+            elif is_list(common):
+                code = self.list_eq_codes(left, self.coerce(a, lt, common),
+                                          self.coerce(b, rt, common), common)
+            elif common == NUMBER:
+                code = self.num_compare("==", a, lt, b, rt)
+            else:
+                code = self.eq_code(lt, a, rt, b)
             return code if op == "==" else f"(!{code})"
-        if NUMBER in (lt, rt):
-            return self.num_compare(op, a, lt, b, rt)
+        # Ordering: two numbers or two texts. Booleans have no ordering.
+        if lt in (INT, FLOAT, NUMBER) and rt in (INT, FLOAT, NUMBER):
+            if NUMBER in (lt, rt):
+                return self.num_compare(op, a, lt, b, rt)
+            return self.order_code(op, lt, a, rt, b)
+        if lt == STRING and rt == STRING:
+            return self.order_code(op, lt, a, rt, b)
+        raise CodegenError(
+            f"`{op}` compares two numbers or two texts; "
+            "true/false has no ordering and is not a number")
+
+    def order_code(self, op: str, lt: Any, a: str, rt: Any, b: str) -> str:
         return f"({a} {self.cmp_op(op)} {b})"
 
-    @staticmethod
-    def _list_convertible(src: Any, dst: Any) -> bool:
-        se, de = src[1], dst[1]
-        if (se, de) in ((INT, FLOAT), (INT, NUMBER), (FLOAT, NUMBER),
-                        (NUMBER, INT), (NUMBER, FLOAT)):
-            return True
-        return is_list(se) and is_list(de) and Emitter._list_convertible(se, de)
-
-    def list_eq_codes(self, left: tuple, a: str, b: str) -> str:
+    def list_eq_codes(self, left: tuple, a: str, b: str, eq_type: Any = None) -> str:
         return f"_babel_eq({a}, {b})"
 
     def compare(self, op: str, left: tuple, right: tuple) -> str:
@@ -384,6 +436,12 @@ class Emitter:
                 raise CodegenError("a list can only be added to another list (or joined to text)")
             return self.sequenced([(l, None), (r, None)],
                                   lambda c: self.list_concat(c[0], c[1], lt))
+        if lt not in (INT, FLOAT, NUMBER) or rt not in (INT, FLOAT, NUMBER):
+            # true + 1 is an error, never 2 (booleans are not numbers);
+            # text/list/object arithmetic other than the joins above too.
+            raise CodegenError(
+                f"true/false is not a number: `{op}` needs numbers on both sides"
+                if BOOL in (lt, rt) else f"`{op}` needs numbers on both sides")
         def build(c: list) -> str:
             a, b = c
             # A runtime whole-number exponent makes the result a `number`:
@@ -792,6 +850,7 @@ class JsEmitter(Emitter):
             "MEM_GET": [f"function MEM_GET(buf{nl}, idx{n}){n} {{ if (!Number.isInteger(idx)) {{ throw new Error('MEM_GET position must be a whole number'); }} if (idx < 0 || idx >= buf.length) {{ throw new Error('MEM_GET position ' + idx + ' is out of range'); }} return buf[idx]; }}"],
             "MEM_SET": [f"function MEM_SET(buf{nl}, idx{n}, value{n}){n} {{ if (!Number.isInteger(idx)) {{ throw new Error('MEM_SET position must be a whole number'); }} if (!Number.isInteger(value)) {{ throw new Error('MEM_SET value must be a whole number'); }} if (idx < 0 || idx >= buf.length) {{ throw new Error('MEM_SET position ' + idx + ' is out of range'); }} buf[idx] = _babel_int(value); return value; }}"],
             "_babel_bad": [f"function _babel_bad(value{a}, message{s}){a} {{ throw new Error(message); }}"],
+            "_babel_false": [f"function _babel_false(a{a}, b{a}){': boolean' if self.typed else ''} {{ return false; }}"],
             "_babel_require_int": [
                 f"function _babel_require_int(v{nb}){n} {{",
                 "    if (v._babel_d) { throw new Error('type error: expected a whole number but got a decimal (annotations are enforced, not converted)'); }",
@@ -1022,6 +1081,8 @@ class JsEmitter(Emitter):
         node = tree(s.expr)
         t = self.scope.vars.get(s.name)
         et = self.tt(node)
+        if t == BOOL or et == BOOL:
+            raise CodegenError("true/false is not a number: += needs numbers")
         if t == NUMBER or et == NUMBER:
             code = self.num_bin("+", self.name(s.name), t, self.expr(node), et)
             self.w(f"{self.name(s.name)} = {self.coerce(code, NUMBER, t)};")
@@ -1139,6 +1200,9 @@ class JsEmitter(Emitter):
     def cmp_op(self, op: str) -> str:
         return {"==": "===", "!=": "!=="}.get(op, op)
 
+    def false_after(self, a: str, b: str) -> str:
+        return f"_babel_false({a}, {b})"
+
     def contains(self, seq: str, seq_type: Any, item: str) -> str:
         if is_list(seq_type[1]):
             return f"{seq}.some((v) => _babel_eq(v, {item}))"
@@ -1198,7 +1262,7 @@ class TsEmitter(JsEmitter):
     typed = True
 
     def compare(self, op: str, left: tuple, right: tuple) -> str:
-        if op in ("==", "!=") and self.tt(left) == BOOL:
+        if op in ("==", "!=") and self.tt(left) == BOOL and self.tt(right) == BOOL:
             # TypeScript narrows `let f: boolean = false` to the literal `false`; widen it back
             return f"((({self.expr(left)}) as boolean) {self.cmp_op(op)} (({self.expr(right)}) as boolean))"
         return super().compare(op, left, right)

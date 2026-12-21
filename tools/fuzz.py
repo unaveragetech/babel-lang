@@ -181,6 +181,14 @@ class Program:
             "grid_r: array[array[int]] = [[1, 2], [3]]\nfor each grow_row in grid_r\n    append 9 to grow_row\nprint grid_r",
             "eq_n: array[number] = [1, 2.5]\nprint 1 in eq_n\nprint 1.0 in eq_n\nprint 2 in eq_n\neq_m: array[number] = [1.0, 2.5]\nprint eq_n == eq_m",
             "class EdgeP\n    function init(self, x: int)\n        self.x = x\nedge_a = NEW EdgeP WITH 1\nedge_b = NEW EdgeP WITH 1\nprint edge_a == edge_b\nprint edge_a == edge_a\nedge_ps = [edge_a]\nprint edge_b in edge_ps\nprint edge_a in edge_ps",
+            # Round 6: bool/number distinctness, cross-numeric equality,
+            # bool arrays, nested class identity, RANGE materialization.
+            "print true == 1\nprint false == 0\nprint 1 in [true]\nprint true in [1]\nprint [true] == [1]\nprint [[true]] == [[1]]",
+            "cross_i: array[int] = [1, 2]\ncross_f: array[float] = [1.0, 2.0]\ncross_n: array[number] = [1, 2.0]\nprint cross_i == cross_f\nprint cross_f == cross_i\nprint cross_i == cross_n\nprint cross_n == cross_f\nprint 1.0 in cross_i\nprint 1 in cross_f",
+            "bool_xs: array[bool] = [true, false]\nprint true in bool_xs\nprint bool_xs == [true, false]\nappend true to bool_xs\nprint bool_xs\nbool_nested: array[array[bool]] = [[true]]\nprint [true] in bool_nested",
+            "class EdgeQ\n    function init(self, x: int)\n        self.x = x\nedge_q = NEW EdgeQ WITH 1\nprint [[edge_q]] == [[edge_q]]\nprint [edge_q] in [[edge_q]]",
+            "range_xs = RANGE 1 TO 3\nprint range_xs == [1, 2, 3]\nappend 4 to range_xs\nprint range_xs\nrange_ys = range_xs\nappend 5 to range_ys\nprint range_xs\nprint RANGE 3 TO 1 STEP -1",
+            "range_step = 0 - 9007199254740991\nprint RANGE 0 TO range_step STEP range_step",
         ])
         lines = [edge]
         if edge.startswith("exp_neg"):
@@ -241,6 +249,15 @@ ERROR_SHAPES = [
     "x = -9223372036854775808\nprint x - 1\n",
     "x = -9223372036854775808\nprint x * -1\n",
     "x = 9223372036854775807\nprint x + x\n",
+    # Round 6: bool arithmetic/ordering/logic and non-bool conditions.
+    "print true + 1\n",
+    "print true < 2\n",
+    "print true > false\n",
+    "print abs(true)\n",
+    "print sum([true])\n",
+    "print NOT 1\n",
+    "x = 1\nif x\n    print 1\n",
+    "step = 0\nprint RANGE 1 TO 3 STEP step\n",
 ]
 
 
@@ -349,7 +366,7 @@ def main(argv: list[str] | None = None) -> int:
         if ok != total:
             problems.append(f"target {t}: {ok}/{total} ok")
 
-    problems += _run_error_programs(args.seed, max(8, args.count // 4), targets, args.jobs)
+    problems += _run_error_programs(args.seed, max(len(ERROR_SHAPES), args.count // 4), targets, args.jobs)
 
     failing = sorted({line.split()[0] for line in output.splitlines()
                       if line.startswith("fuzz_") and " ok" not in line})

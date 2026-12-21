@@ -1,0 +1,21 @@
+COMMENT Booleans are a distinct type from numbers: true == 1 is false
+print true == 1
+print false == 0
+print true != 1
+print 1 == true
+print true == true
+print true == false
+print 1 in [true]
+print true in [1]
+print true in [true, false]
+print [true] == [1]
+print [[true]] == [[1]]
+print [true, false] == [true, false]
+print "a" == 1
+print [1] == 1
+print 1 == [1]
+print "bc" in "abcd"
+print 1 in "abcd"
+b = true
+print b == 1
+print b in [true]

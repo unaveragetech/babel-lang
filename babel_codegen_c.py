@@ -64,6 +64,8 @@ class CLike(Emitter):
         node = tree(s.expr)
         t = self.scope.vars.get(s.name, INT)
         et = self.tt(node)
+        if t == BOOL or et == BOOL:
+            raise CodegenError("true/false is not a number: += needs numbers")
         if t == NUMBER or et == NUMBER:
             code = self.coerce(self.num_bin("+", self.name(s.name), t, self.expr(node), et), NUMBER, t)
         elif t in (INT, FLOAT) and et in (INT, FLOAT):
@@ -131,6 +133,8 @@ class CLike(Emitter):
         raise NotImplementedError
 
     def x_not(self, n: tuple) -> str:
+        if self.tt(n[1]) != BOOL:
+            raise CodegenError("NOT needs a true/false value")
         return f"(!{self.expr(n[1])})"
 
     def arith(self, op: str, a: str, lt: Any, b: str, rt: Any) -> str:
@@ -209,12 +213,12 @@ class JavaEmitter(CLike):
         return f"{step}L"
 
     def loop_guard(self, counter: str, hi: str, step: int) -> str:
-        # hi - step can wrap when hi is near the bottom of the range; in that
-        # case the guard is simply false and the next counter value (which
-        # cannot overflow, since counter <= hi) ends the loop instead.
+        # Unsigned difference: hi - counter cannot overflow in unsigned
+        # arithmetic, even at the 64-bit boundaries (Round 6 R5-01).
         if step > 0:
-            return f"({counter} > {hi} - {step}L)"
-        return f"({counter} < {hi} - ({step}L))"
+            return f"(Long.compareUnsigned({hi} - {counter}, {step}L) < 0)"
+        magnitude = "Long.MIN_VALUE" if step == -(2 ** 63) else f"{-step}L"
+        return f"(Long.compareUnsigned({counter} - {hi}, {magnitude}) < 0)"
 
     def tn(self, t: Any) -> str:
         if t == INT:
@@ -378,13 +382,14 @@ class JavaEmitter(CLike):
                 "static ArrayList<Long> _babel_range(long start, long end, long step) {",
                 "    ArrayList<Long> values = new ArrayList<Long>();",
                 "    if (step == 0) { throw new IllegalArgumentException(\"RANGE step cannot be 0\"); }",
-                "    for (long v = start; step > 0 ? v <= end : v >= end; ) { values.add(v); if (step > 0 ? v > end - step : v < end - step) { break; } v += step; }",
+                "    for (long v = start; step > 0 ? v <= end : v >= end; ) { values.add(v); if (step > 0 ? Long.compareUnsigned(end - v, step) < 0 : Long.compareUnsigned(v - end, -step) < 0) { break; } v += step; }",
                 "    return values;",
                 "}",
             ],
             "MEM_NEW": ["static ArrayList<Long> MEM_NEW(long size) { if (size < 0) { throw new IllegalArgumentException(\"MEM_NEW size cannot be negative\"); } ArrayList<Long> b = new ArrayList<Long>(); for (long i = 0; i < size; i++) { b.add(0L); } return b; }"],
             "MEM_SET": ["static long MEM_SET(ArrayList<Long> b, long i, long v) { if (i < 0 || i >= b.size()) { throw new IndexOutOfBoundsException(\"MEM_SET position \" + i + \" is out of range\"); } b.set((int) i, v); return v; }"],
             "_babel_bad": ["static <T> T _babel_bad(Object v, String message) { throw new IllegalArgumentException(message); }"],
+            "_babel_false": ["static <T, U> boolean _babel_false(T a, U b) { return false; }"],
             "_BabelNumber": [
                 "// A `number`: whole or decimal, decided at runtime (int ** int).",
                 "static class _BabelNumber {",
@@ -582,9 +587,22 @@ class JavaEmitter(CLike):
     def concat(self, parts: list) -> str:
         return "(" + " + ".join(code if t == STRING else self.show(code, t) for code, t in parts) + ")"
 
+    def false_after(self, a: str, b: str) -> str:
+        return f"_babel_false({a}, {b})"
+
+    def eq_code(self, lt: Any, a: str, rt: Any, b: str) -> str:
+        if lt == STRING:
+            return f"{a}.equals({b})"
+        return super().eq_code(lt, a, rt, b)
+
+    def order_code(self, op: str, lt: Any, a: str, rt: Any, b: str) -> str:
+        if lt == STRING:
+            return f"({a}.compareTo({b}) {op} 0)"
+        return super().order_code(op, lt, a, rt, b)
+
     def compare(self, op: str, left: tuple, right: tuple) -> str:
         lt = self.tt(left)
-        if lt == STRING and op in ("==", "!=", "<", "<=", ">", ">="):
+        if lt == STRING and self.tt(right) == STRING and op in ("==", "!=", "<", "<=", ">", ">="):
             a, b = self.expr(left), self.expr(right)
             if op == "==":
                 return f"{a}.equals({b})"
@@ -599,7 +617,7 @@ class JavaEmitter(CLike):
     def str_contains(self, text: str, part: str) -> str:
         return f"{text}.contains({part})"
 
-    def list_eq_codes(self, left: tuple, a: str, b: str) -> str:
+    def list_eq_codes(self, left: tuple, a: str, b: str, eq_type: Any = None) -> str:
         return f"{a}.equals({b})"
 
     def div(self, a: str, lt: Any, b: str, rt: Any) -> str:
@@ -776,7 +794,7 @@ class CppEmitter(CLike):
                 "std::string _babel_text(_BabelNumber v) { return v.is_int ? _babel_text(v.i) : _babel_text(v.f); }",
                 "template <class T> std::string _babel_text(const std::shared_ptr<std::vector<T>>& v) {",
                 "    std::string s = \"[\";",
-                "    for (size_t i = 0; i < v->size(); i++) { if (i > 0) { s += \", \"; } s += _babel_text((*v)[i]); }",
+                "    for (size_t i = 0; i < v->size(); i++) { if (i > 0) { s += \", \"; } s += _babel_text(T((*v)[i])); }",
                 "    return s + \"]\";",
                 "}",
             ],
@@ -890,7 +908,7 @@ class CppEmitter(CLike):
                 "std::shared_ptr<std::vector<long long>> _babel_range(long long start, long long end, long long step) {",
                 "    auto values = std::make_shared<std::vector<long long>>();",
                 "    if (step == 0) { std::cerr << \"RANGE step cannot be 0\" << std::endl; std::exit(1); }",
-                "    for (long long v = start; step > 0 ? v <= end : v >= end; ) { values->push_back(v); if (step > 0 ? (unsigned long long) end - (unsigned long long) v < (unsigned long long) step : (unsigned long long) v - (unsigned long long) end < (unsigned long long) -step) { break; } v += step; }",
+                "    for (long long v = start; step > 0 ? v <= end : v >= end; ) { values->push_back(v); if (step > 0 ? (unsigned long long) end - (unsigned long long) v < (unsigned long long) step : (unsigned long long) v - (unsigned long long) end < (0ULL - (unsigned long long) step)) { break; } v += step; }",
                 "    return values;",
                 "}",
             ],
@@ -908,7 +926,7 @@ class CppEmitter(CLike):
                 "}",
             ],
             "_babel_contains": [
-                "template <class T> bool _babel_contains(const std::shared_ptr<std::vector<T>>& v, const T& x) { for (const auto& e : *v) { if (_babel_eq(e, x)) { return true; } } return false; }",
+                "template <class T> bool _babel_contains(const std::shared_ptr<std::vector<T>>& v, const T& x) { for (const auto& e : *v) { if (_babel_eq(T(e), x)) { return true; } } return false; }",
             ],
             "_babel_list_builtins": [
                 "long long _babel_sum_int(const std::shared_ptr<std::vector<long long>>& xs) { long long t = 0; for (long long v : *xs) { t = _babel_add_i(t, v); } return t; }",
@@ -1397,7 +1415,7 @@ _C_RANGE_HELPERS: dict[str, list[str]] = {
         "static List_int* _babel_range(long long start, long long end, long long step) {",
         "    List_int* l = List_int_new();",
         '    if (step == 0) { fprintf(stderr, "RANGE step cannot be 0\\n"); exit(1); }',
-        "    for (long long v = start; step > 0 ? v <= end : v >= end; ) { List_int_push(l, v); if (step > 0 ? (unsigned long long) end - (unsigned long long) v < (unsigned long long) step : (unsigned long long) v - (unsigned long long) end < (unsigned long long) -step) { break; } v += step; }",
+        "    for (long long v = start; step > 0 ? v <= end : v >= end; ) { List_int_push(l, v); if (step > 0 ? (unsigned long long) end - (unsigned long long) v < (unsigned long long) step : (unsigned long long) v - (unsigned long long) end < (0ULL - (unsigned long long) step)) { break; } v += step; }",
         "    return l;",
         "}",
     ],
@@ -1832,7 +1850,7 @@ class CEmitter(CLike):
 
     def compare_codes(self, op: str, left: tuple, a: str, right: tuple, b: str) -> str:
         lt = self.tt(left)
-        if lt == STRING and op in ("==", "!=", "<", "<=", ">", ">="):
+        if lt == STRING and self.tt(right) == STRING and op in ("==", "!=", "<", "<=", ">", ">="):
             return f"(strcmp({a}, {b}) {op} 0)"
         return super().compare_codes(op, left, a, right, b)
 
@@ -1842,8 +1860,11 @@ class CEmitter(CLike):
     def str_contains(self, text: str, part: str) -> str:
         return f"(strstr({text}, {part}) != NULL)"
 
-    def list_eq_codes(self, left: tuple, a: str, b: str) -> str:
-        return f"{self.lname(self.tt(left))}_eq({a}, {b})"
+    def list_eq_codes(self, left: tuple, a: str, b: str, eq_type: Any = None) -> str:
+        # The helper is chosen by the common comparison type, not the
+        # left operand's type: array[int] == array[float] compares as
+        # array[number] on both sides (Round 6 R5-04).
+        return f"{self.lname(eq_type or self.tt(left))}_eq({a}, {b})"
 
     def div(self, a: str, lt: Any, b: str, rt: Any) -> str:
         return f"_babel_div((double)({a}), (double)({b}))"

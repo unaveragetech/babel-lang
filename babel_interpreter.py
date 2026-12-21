@@ -25,6 +25,8 @@ from babel_expr import (
     ExprNameError,
     check_number,
     checked_abs,
+    checked_max,
+    checked_min,
     checked_sum,
     evaluate as evaluate_expression,
     parse_expression,
@@ -1711,9 +1713,23 @@ class BabelRuntimeInterpreter:
                     if guard > 1_000_000:
                         raise BabelError(f"Line {stmt.line}: loop exceeded safety limit")
             elif isinstance(stmt, ForStmt):
-                iterable = self._eval(stmt.iterable, env)
-                if isinstance(iterable, list):
-                    iterable = list(iterable)  # a snapshot: appending in the body does not extend the loop
+                # A counted loop over RANGE stays lazy: RANGE as a value
+                # materializes a list, but `for i in RANGE 1 TO 3000000`
+                # must not build one (conformance case 57).
+                try:
+                    iterable_node = parse_expression(stmt.iterable)
+                except ExprError:
+                    iterable_node = None
+                if iterable_node is not None and iterable_node[0] == "range":
+                    from babel_expr import range_values
+                    try:
+                        iterable = range_values(iterable_node, _RuntimeContext(self, env))
+                    except ExprError as exc:
+                        raise BabelError(f"Line {stmt.line}: {exc}") from exc
+                else:
+                    iterable = self._eval(stmt.iterable, env)
+                    if isinstance(iterable, list):
+                        iterable = list(iterable)  # a snapshot: appending in the body does not extend the loop
                 for value in iterable:
                     declared = self._annotation_of(env, stmt.var)
                     if declared is not None:
@@ -1796,7 +1812,10 @@ class BabelRuntimeInterpreter:
         return show_value(self._eval(expr, env))
 
     def _eval_condition(self, expr: str, env: dict[str, Any]) -> bool:
-        return bool(self._eval(expr, env))
+        value = self._eval(expr, env)
+        if not isinstance(value, bool):
+            raise BabelError(f"Line {self._current_line}: a condition must be true/false")
+        return value
 
     def _eval(self, expr: str, env: dict[str, Any]) -> Any:
         tree = self._ast_cache.get(expr)
@@ -1825,7 +1844,7 @@ class BabelRuntimeInterpreter:
 
 
 _SAFE_BUILTINS: dict[str, Any] = {
-    "range": range, "len": len, "abs": checked_abs, "min": min, "max": max, "sum": checked_sum,
+    "range": range, "len": len, "abs": checked_abs, "min": checked_min, "max": checked_max, "sum": checked_sum,
     "sorted": sorted, "str": str, "int": int, "float": float, "bool": bool,
 }
 
@@ -2047,7 +2066,7 @@ class PythonGenerator(CodeGenerator):
         # Checked arithmetic and friends, emitted only when used. These carry
         # the same error contract as the interpreter: signed 64-bit whole
         # numbers, division by zero is an error, decimals stay finite.
-        if re.search(r"(_babel_(add|sub|mul|div|mod|pow|neg|abs|range|snapshot|set_index|set_attr|typed|append|sum)\(|_BabelList\(|MEM_NEW\()", body):
+        if re.search(r"(_babel_(add|sub|mul|div|mod|pow|neg|pos|abs|range|range_iter|snapshot|set_index|set_attr|typed|append|sum|min|max|eq|ne|contains|order|bool)\(|_BabelList\(|MEM_NEW\()", body):
             if "def _babel_text" not in body:
                 extra += [
                     "def _babel_text(value, _isa=isinstance, _bool=bool, _float=float, _int=int, _str=str, _seq=(list, tuple)):",
@@ -2098,9 +2117,13 @@ class PythonGenerator(CodeGenerator):
                 "        return _BabelList(list(a) + list(b))",
                 "    if _isa(a, _list) or _isa(b, _list):",
                 "        raise TypeError('a list can only be added to another list (or joined to text)')",
+                "    if _type(a) not in (_int, float) or _type(b) not in (_int, float):",
+                "        raise TypeError('true/false is not a number: + needs numbers')",
                 "    return _babel_check(a + b)",
                 "",
                 "def _babel_sub(a, b, _type=type, _int=int):",
+                "    if _type(a) not in (_int, float) or _type(b) not in (_int, float):",
+                "        raise TypeError('true/false is not a number: - needs numbers')",
                 "    if _type(a) is _int and _type(b) is _int:",
                 "        r = a - b",
                 "        if r > 9223372036854775807 or r < -9223372036854775808:",
@@ -2109,6 +2132,8 @@ class PythonGenerator(CodeGenerator):
                 "    return _babel_check(a - b)",
                 "",
                 "def _babel_mul(a, b, _type=type, _int=int):",
+                "    if _type(a) not in (_int, float) or _type(b) not in (_int, float):",
+                "        raise TypeError('true/false is not a number: * needs numbers')",
                 "    if _type(a) is _int and _type(b) is _int:",
                 "        r = a * b",
                 "        if r > 9223372036854775807 or r < -9223372036854775808:",
@@ -2117,16 +2142,22 @@ class PythonGenerator(CodeGenerator):
                 "    return _babel_check(a * b)",
                 "",
                 "def _babel_div(a, b):",
+                "    if type(a) not in (int, float) or type(b) not in (int, float):",
+                "        raise TypeError('true/false is not a number: / needs numbers')",
                 "    if b == 0:",
                 "        raise ZeroDivisionError('cannot divide by zero')",
                 "    return _babel_check(a / b)",
                 "",
                 "def _babel_mod(a, b):",
+                "    if type(a) not in (int, float) or type(b) not in (int, float):",
+                "        raise TypeError('true/false is not a number: % needs numbers')",
                 "    if b == 0:",
                 "        raise ZeroDivisionError('cannot divide by zero (remainder by zero)')",
                 "    return _babel_check(a % b)",
                 "",
                 "def _babel_pow(a, b, _type=type, _int=int):",
+                "    if _type(a) not in (_int, float) or _type(b) not in (_int, float):",
+                "        raise TypeError('true/false is not a number: ** needs numbers')",
                 "    if _type(a) is _int and _type(b) is _int:",
                 "        if b < 0:",
                 "            if a == 0:",
@@ -2154,21 +2185,94 @@ class PythonGenerator(CodeGenerator):
                 "        raise OverflowError('number too large: power result is not finite') from None",
                 "",
                 "def _babel_neg(a, _type=type, _int=int):",
+                "    if _type(a) not in (_int, float):",
+                "        raise TypeError('true/false is not a number: a sign needs a number')",
                 "    if _type(a) is _int:",
                 "        if a == -9223372036854775808:",
                 "            raise OverflowError('whole number overflow: whole numbers must fit in signed 64 bits')",
                 "        return -a",
                 "    return _babel_check(-a)",
                 "",
+                "def _babel_pos(a):",
+                "    if type(a) not in (int, float):",
+                "        raise TypeError('true/false is not a number: a sign needs a number')",
+                "    return _babel_check(+a)",
+                "",
                 "def _babel_abs(a, _abs=abs):",
+                "    if type(a) not in (int, float):",
+                "        raise TypeError('abs() takes one number, e.g. abs(0 - 5)')",
                 "    return _babel_check(_abs(a))",
                 "",
-                "def _babel_range(start, end, step, _range=range, _type=type, _int=int):",
+                "def _babel_bool(value):",
+                "    if not isinstance(value, bool):",
+                "        raise TypeError('a true/false value is needed here')",
+                "    return value",
+                "",
+                "def _babel_eq(a, b):",
+                "    # Booleans are a distinct type from numbers: true == 1 is",
+                "    # false. Lists compare element by element; instances by identity.",
+                "    if isinstance(a, bool) or isinstance(b, bool):",
+                "        return isinstance(a, bool) and isinstance(b, bool) and a == b",
+                "    if type(a) in (int, float) and type(b) in (int, float):",
+                "        return a == b",
+                "    if isinstance(a, str) or isinstance(b, str):",
+                "        return isinstance(a, str) and isinstance(b, str) and a == b",
+                "    if isinstance(a, list) and isinstance(b, list):",
+                "        return len(a) == len(b) and all(_babel_eq(x, y) for x, y in zip(a, b))",
+                "    if isinstance(a, dict) and isinstance(b, dict):",
+                "        return len(a) == len(b) and all(any(_babel_eq(k, k2) and _babel_eq(v, v2) for k2, v2 in b.items()) for k, v in a.items())",
+                "    return a is b",
+                "",
+                "def _babel_ne(a, b):",
+                "    return not _babel_eq(a, b)",
+                "",
+                "def _babel_contains(item, seq):",
+                "    if isinstance(seq, str):",
+                "        return isinstance(item, str) and item in seq",
+                "    if isinstance(seq, list):",
+                "        return any(_babel_eq(item, element) for element in seq)",
+                "    if isinstance(seq, dict):",
+                "        return any(_babel_eq(item, key) for key in seq)",
+                "    raise TypeError('IN needs a list or text on its right side')",
+                "",
+                "def _babel_order(op, a, b):",
+                "    numeric = type(a) in (int, float) and type(b) in (int, float)",
+                "    textual = isinstance(a, str) and isinstance(b, str)",
+                "    if not (numeric or textual):",
+                "        raise TypeError(op + ' compares two numbers or two texts; true/false has no ordering')",
+                "    if op == '<':",
+                "        return a < b",
+                "    if op == '<=':",
+                "        return a <= b",
+                "    if op == '>':",
+                "        return a > b",
+                "    return a >= b",
+                "",
+                "def _babel_minmax(name, args):",
+                "    values = list(args[0]) if len(args) == 1 and isinstance(args[0], list) else list(args)",
+                "    if not values:",
+                "        raise TypeError(name + '() of an empty list')",
+                "    for value in values:",
+                "        if type(value) not in (int, float):",
+                "            raise TypeError(name + '() takes numbers')",
+                "    return min(values) if name == 'min' else max(values)",
+                "",
+                "def _babel_min(*args):",
+                "    return _babel_minmax('min', args)",
+                "",
+                "def _babel_max(*args):",
+                "    return _babel_minmax('max', args)",
+                "",
+                "def _babel_range_iter(start, end, step, _range=range, _type=type, _int=int):",
                 "    if _type(start) is not _int or _type(end) is not _int or _type(step) is not _int:",
                 "        raise TypeError('RANGE bounds must be whole numbers')",
                 "    if step == 0:",
                 "        raise ValueError('RANGE step cannot be 0')",
                 "    return _range(start, end + (1 if step > 0 else -1), step)",
+                "",
+                "def _babel_range(start, end, step):",
+                "    # RANGE as a value is an ordinary list: RANGE 1 TO 3 == [1, 2, 3].",
+                "    return _BabelList(_babel_range_iter(start, end, step))",
                 "",
                 "def _babel_snapshot(values, _isa=isinstance, _list=list):",
                 "    return _BabelList(values) if _isa(values, _list) else values",
@@ -2391,7 +2495,9 @@ class PythonGenerator(CodeGenerator):
                     is_range = parse_expression(stmt.iterable)[0] == "range"
                 except ExprError:
                     is_range = False
-                if not is_range:
+                if is_range:
+                    iterable = iterable.replace("_babel_range(", "_babel_range_iter(", 1)
+                else:
                     iterable = f"_babel_snapshot({iterable})"
                 lines.append(f"{ind}for {stmt.var} in {iterable}:")
                 loop_body = self._block(stmt.body, indent + 1)
@@ -2435,28 +2541,27 @@ class PythonGenerator(CodeGenerator):
                 return "(-9223372036854775807 - 1)"
             if node[1] == "-":
                 return f"_babel_neg({self._py(node[2])})"
-            return f"(+{self._py(node[2])})"
+            return f"_babel_pos({self._py(node[2])})"
         if kind == "bin":
             a, b = self._py(node[2]), self._py(node[3])
             helper = {"+" : "_babel_add", "-": "_babel_sub", "*": "_babel_mul",
                       "/": "_babel_div", "%": "_babel_mod", "**": "_babel_pow"}[node[1]]
             return f"{helper}({a}, {b})"
         if kind == "and":
-            return f"({self._py(node[1])} and {self._py(node[2])})"
+            return f"(_babel_bool({self._py(node[1])}) and _babel_bool({self._py(node[2])}))"
         if kind == "or":
-            return f"({self._py(node[1])} or {self._py(node[2])})"
+            return f"(_babel_bool({self._py(node[1])}) or _babel_bool({self._py(node[2])}))"
         if kind == "not":
-            return f"(not {self._py(node[1])})"
+            return f"(not _babel_bool({self._py(node[1])}))"
         if kind == "cmp":
-            out = self._py(node[1])
-            for op, rhs in node[2]:
-                out += f" {op} {self._py(rhs)}"
-            return f"({out})"
+            return self._py_cmp(node[1], node[2])
         if kind == "call":
             if node[1][0] == "name" and node[1][1] == "abs" and len(node[2]) == 1:
                 return f"_babel_abs({self._py(node[2][0])})"
             if node[1][0] == "name" and node[1][1] == "sum" and len(node[2]) == 1:
                 return f"_babel_sum({self._py(node[2][0])})"
+            if node[1][0] == "name" and node[1][1] in ("min", "max"):
+                return f"_babel_{node[1][1]}({', '.join(self._py(a) for a in node[2])})"
             return f"{self._py(node[1])}({', '.join(self._py(a) for a in node[2])})"
         if kind == "attr":
             if imports_restricted() and node[2] in RESTRICTED_ATTRS:
@@ -2484,6 +2589,35 @@ class PythonGenerator(CodeGenerator):
         if kind == "deref":
             return f"({self._py(node[1])}).get()"
         raise ExprError(f"cannot emit {kind}")
+
+    def _py_cmp(self, left: tuple, rest: list, left_code: str | None = None) -> str:
+        """Comparison chains through the Babel equality/ordering helpers,
+        each middle value worked out once, short-circuiting like the
+        interpreter (booleans are not numbers: true == 1 is false)."""
+        op, right = rest[0]
+        a = left_code if left_code is not None else self._py(left)
+        b = self._py(right)
+        tmp = None
+        if len(rest) > 1:
+            self._cmp_tmp = getattr(self, "_cmp_tmp", 0) + 1
+            tmp = f"_babel_m{self._cmp_tmp}"
+            b, b_code = tmp, b
+        else:
+            b_code = b
+        if op == "==":
+            code = f"_babel_eq({a}, {b})"
+        elif op == "!=":
+            code = f"_babel_ne({a}, {b})"
+        elif op == "in":
+            code = f"_babel_contains({a}, {b})"
+        elif op == "not in":
+            code = f"(not _babel_contains({a}, {b}))"
+        else:
+            code = f"_babel_order({op!r}, {a}, {b})"
+        if len(rest) == 1:
+            return code
+        inner = self._py_cmp(right, rest[1:], left_code=tmp)
+        return f"(lambda {tmp}: {code} and {inner})({b_code})"
 
     def expr(self, expr: str) -> str:
         try:
@@ -2514,7 +2648,7 @@ class PythonGenerator(CodeGenerator):
         range_parts = parse_range_expr(expr)
         if range_parts:
             start, end, step = [self.expr(part) for part in range_parts]
-            return f"range({start}, {end} + (1 if {step} > 0 else -1), {step})"
+            return f"_babel_range({start}, {end}, {step})"
         
         # Normalize and apply call syntax conversion first
         expr = normalize_condition(replace_call_syntax(replace_new_syntax(expr, self.expr), self.expr), "python")
@@ -2533,7 +2667,7 @@ class PythonGenerator(CodeGenerator):
         return expr
 
     def condition(self, expr: str) -> str:
-        return normalize_condition(self.expr(expr), "python")
+        return f"_babel_bool({normalize_condition(self.expr(expr), 'python')})"
 
     def print_expr(self, expr: str) -> str:
         # One expression, worked out once: print [1, 2] + [3] is a list

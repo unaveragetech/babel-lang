@@ -431,6 +431,17 @@ def check_number(value: Any) -> Any:
     return value
 
 
+def _require_numbers(left: Any, right: Any, op: str) -> None:
+    """Booleans are a distinct type from numbers (Round 6 R5-05): true + 1
+    is an error, never 2. Python's bool-is-int accident must not leak."""
+    for value in (left, right):
+        if isinstance(value, bool):
+            raise ExprError(
+                f"true/false is not a number: `{op}` needs numbers, not a true/false value")
+        if type(value) not in (int, float):
+            raise ExprError(f"`{op}` needs numbers on both sides")
+
+
 def _add(left: Any, right: Any) -> Any:
     if isinstance(left, str) or isinstance(right, str):
         return show(left) + show(right)
@@ -438,16 +449,29 @@ def _add(left: Any, right: Any) -> Any:
         return BabelList(list(left) + list(right))  # a new list; operands unchanged
     if isinstance(left, list) or isinstance(right, list):
         raise ExprError("a list can only be added to another list (or joined to text)")
+    _require_numbers(left, right, "+")
     return check_number(left + right)
 
 
+def _sub(left: Any, right: Any) -> Any:
+    _require_numbers(left, right, "-")
+    return check_number(left - right)
+
+
+def _mul(left: Any, right: Any) -> Any:
+    _require_numbers(left, right, "*")
+    return check_number(left * right)
+
+
 def _div(left: Any, right: Any) -> Any:
+    _require_numbers(left, right, "/")
     if right == 0:
         raise ExprError("cannot divide by zero")
     return check_number(left / right)
 
 
 def _mod(left: Any, right: Any) -> Any:
+    _require_numbers(left, right, "%")
     if right == 0:
         raise ExprError("cannot divide by zero (remainder by zero)")
     return check_number(left % right)
@@ -462,6 +486,7 @@ def _pow(left: Any, right: Any) -> Any:
     Binary exponentiation with a check after every multiply means a huge
     exponent overflows in at most 63 steps instead of building a huge int.
     """
+    _require_numbers(left, right, "**")
     if type(left) is int and type(right) is int:
         if right < 0:
             if left == 0:
@@ -495,34 +520,107 @@ def _pow(left: Any, right: Any) -> Any:
 def checked_abs(value: Any) -> Any:
     """abs() under the error contract: abs of the smallest whole number
     overflows, because its positive twin does not fit in signed 64 bits."""
+    if isinstance(value, bool) or type(value) not in (int, float):
+        raise ExprError("abs() takes one number, e.g. abs(0 - 5)")
     return check_number(abs(value))
 
 
 def checked_sum(values: Any) -> Any:
     total: Any = 0
     for value in values:
+        if isinstance(value, bool) or type(value) not in (int, float):
+            raise ExprError("sum() takes one list of numbers, e.g. sum([1, 2, 3])")
         total = check_number(total + value)
     return total
 
 
+def _checked_minmax(name: str, args: tuple) -> Any:
+    values = list(args[0]) if len(args) == 1 and isinstance(args[0], list) else list(args)
+    if not values:
+        raise ExprError(f"{name}() of an empty list")
+    for value in values:
+        if isinstance(value, bool) or type(value) not in (int, float):
+            raise ExprError(f"{name}() takes numbers, e.g. {name}([1, 2, 3]) or {name}(1, 2)")
+    return min(values) if name == "min" else max(values)
+
+
+def checked_min(*args: Any) -> Any:
+    return _checked_minmax("min", args)
+
+
+def checked_max(*args: Any) -> Any:
+    return _checked_minmax("max", args)
+
+
+def babel_eq(left: Any, right: Any) -> bool:
+    """Babel equality (Round 6 R5-05): booleans are a distinct type from
+    numbers, so true == 1 is false and 1 in [true] is false. Whole and
+    decimal numbers compare by value (1 == 1.0). Lists compare element by
+    element, recursively; class instances compare by identity."""
+    if isinstance(left, bool) or isinstance(right, bool):
+        return isinstance(left, bool) and isinstance(right, bool) and left == right
+    if type(left) in (int, float) and type(right) in (int, float):
+        return left == right
+    if isinstance(left, str) or isinstance(right, str):
+        return isinstance(left, str) and isinstance(right, str) and left == right
+    if isinstance(left, list) and isinstance(right, list):
+        return len(left) == len(right) and all(babel_eq(a, b) for a, b in zip(left, right))
+    if isinstance(left, dict) and isinstance(right, dict):
+        if len(left) != len(right):
+            return False
+        unmatched = list(right.items())
+        for key, value in left.items():
+            for i, (other_key, other_value) in enumerate(unmatched):
+                if babel_eq(key, other_key) and babel_eq(value, other_value):
+                    del unmatched[i]
+                    break
+            else:
+                return False
+        return True
+    return left is right
+
+
+def babel_contains(item: Any, seq: Any) -> bool:
+    if isinstance(seq, str):
+        return isinstance(item, str) and item in seq
+    if isinstance(seq, list):
+        return any(babel_eq(item, element) for element in seq)
+    if isinstance(seq, dict):
+        return any(babel_eq(item, key) for key in seq)
+    raise ExprError("IN needs a list or text on its right side")
+
+
+def babel_order(op: str, left: Any, right: Any) -> bool:
+    """Ordering is defined for two numbers or two texts. Booleans have no
+    ordering: true < 2 and true > false are errors, not 1 < 2."""
+    numeric = type(left) in (int, float) and type(right) in (int, float)
+    textual = isinstance(left, str) and isinstance(right, str)
+    if not (numeric or textual):
+        raise ExprError(
+            f"`{op}` compares two numbers or two texts; "
+            "true/false has no ordering and is not a number")
+    return {"<": left < right, "<=": left <= right,
+            ">": left > right, ">=": left >= right}[op]
+
+
 _BIN: dict[str, Callable[[Any, Any], Any]] = {
     "+": _add,
-    "-": lambda a, b: check_number(a - b),
-    "*": lambda a, b: check_number(a * b),
+    "-": _sub,
+    "*": _mul,
     "/": _div,
     "%": _mod,
     "**": _pow,
 }
 
 _CMP: dict[str, Callable[[Any, Any], bool]] = {
-    "==": lambda a, b: a == b,
-    "!=": lambda a, b: a != b,
-    "<": lambda a, b: a < b,
-    "<=": lambda a, b: a <= b,
-    ">": lambda a, b: a > b,
-    ">=": lambda a, b: a >= b,
-    "in": lambda a, b: a in b,
-    "not in": lambda a, b: a not in b,
+    "==": babel_eq,
+    "!=": lambda a, b: not babel_eq(a, b),
+    "<": lambda a, b: babel_order("<", a, b),
+    "<=": lambda a, b: babel_order("<=", a, b),
+    ">": lambda a, b: babel_order(">", a, b),
+    ">=": lambda a, b: babel_order(">=", a, b),
+    "in": babel_contains,
+    "not in": lambda a, b: not babel_contains(a, b),
 }
 
 
@@ -545,6 +643,23 @@ class Context:
         """Host hook: refuse attribute names (the IDE blocks format-string escapes)."""
 
 
+def range_values(node: tuple, ctx: Context) -> range:
+    """The lazy sequence behind a RANGE node, both ends included.
+
+    Used directly by a counted for loop so the loop never materializes;
+    RANGE in value position wraps this in a BabelList instead.
+    """
+    start = evaluate(node[1], ctx)
+    end = evaluate(node[2], ctx)
+    step = evaluate(node[3], ctx) if node[3] is not None else 1
+    for bound in (start, end, step):
+        if type(bound) is not int:
+            raise ExprError("RANGE bounds must be whole numbers")
+    if step == 0:
+        raise ExprError("RANGE step cannot be 0")
+    return range(start, end + (1 if step > 0 else -1), step)
+
+
 def evaluate(node: tuple, ctx: Context) -> Any:
     kind = node[0]
     if kind == "num":
@@ -561,15 +676,34 @@ def evaluate(node: tuple, ctx: Context) -> Any:
         if node[1] == "-" and node[2][0] == "num" and node[2][1] == 2 ** 63:
             return INT64_MIN
         value = evaluate(node[2], ctx)
+        if isinstance(value, bool) or type(value) not in (int, float):
+            raise ExprError("true/false is not a number: a sign needs a number")
         return check_number(-value if node[1] == "-" else +value)
     if kind == "and":
         left = evaluate(node[1], ctx)
-        return evaluate(node[2], ctx) if left else left
+        if not isinstance(left, bool):
+            raise ExprError("AND needs true/false on both sides")
+        if not left:
+            return False
+        right = evaluate(node[2], ctx)
+        if not isinstance(right, bool):
+            raise ExprError("AND needs true/false on both sides")
+        return right
     if kind == "or":
         left = evaluate(node[1], ctx)
-        return left if left else evaluate(node[2], ctx)
+        if not isinstance(left, bool):
+            raise ExprError("OR needs true/false on both sides")
+        if left:
+            return True
+        right = evaluate(node[2], ctx)
+        if not isinstance(right, bool):
+            raise ExprError("OR needs true/false on both sides")
+        return right
     if kind == "not":
-        return not evaluate(node[1], ctx)
+        value = evaluate(node[1], ctx)
+        if not isinstance(value, bool):
+            raise ExprError("NOT needs a true/false value")
+        return not value
     if kind == "cmp":
         left = evaluate(node[1], ctx)
         for op, rhs_node in node[2]:
@@ -614,15 +748,12 @@ def evaluate(node: tuple, ctx: Context) -> Any:
     if kind == "len":
         return len(evaluate(node[1], ctx))
     if kind == "range":
-        start = evaluate(node[1], ctx)
-        end = evaluate(node[2], ctx)
-        step = evaluate(node[3], ctx) if node[3] is not None else 1
-        if step == 0:
-            raise ExprError("RANGE step cannot be 0")
-        for bound in (start, end, step):
-            if type(bound) is not int:
-                raise ExprError("RANGE bounds must be whole numbers")
-        return range(start, end + (1 if step > 0 else -1), step)  # both ends included
+        # RANGE as a value materializes an ordinary list (Round 6 R5-06):
+        # RANGE 1 TO 3 == [1, 2, 3], and the result can be appended to,
+        # aliased and mutated like any list. A counted for loop over RANGE
+        # stays lazy in the interpreter (see range_values), so a long
+        # counted loop does not build a giant list.
+        return BabelList(range_values(node, ctx))
     if kind == "addr":
         return ctx.pointer(node[1])
     if kind == "deref":

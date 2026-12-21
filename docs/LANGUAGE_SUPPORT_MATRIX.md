@@ -1,19 +1,19 @@
 # Babel Language Support Matrix
 
 What each target supports, as measured by the conformance suite
-(`tests/conformance/`, 90 programs; see [CONFORMANCE_GAPS.md](CONFORMANCE_GAPS.md)
+(`tests/conformance/`, 99 programs; see [CONFORMANCE_GAPS.md](CONFORMANCE_GAPS.md)
 for the per-case matrix). Every case must print exactly what the reference
 interpreter prints.
 
 | Target | Conformance | Notes |
 |---|---|---|
-| Python | 90 / 90 | Also the only target with `IMPORT`, pointers, slices and dictionaries |
-| JavaScript | 87 / 87 | 3 Python-only cases skipped |
-| TypeScript | 87 / 87 | Compiled with `tsc --strict` in CI |
-| Java | 87 / 87 | |
-| Rust | 87 / 87 | |
-| C | 87 / 87 | Also run under ASan/UBSan/LeakSanitizer in CI |
-| C++ | 87 / 87 | Also run under ASan/UBSan/LeakSanitizer in CI |
+| Python | 99 / 99 | Also the only target with `IMPORT`, pointers, slices and dictionaries |
+| JavaScript | 94 / 94 | 3 Python-only cases and 2 full-64-bit boundary cases skipped |
+| TypeScript | 94 / 94 | Compiled with `tsc --strict` in CI |
+| Java | 96 / 96 | |
+| Rust | 96 / 96 | |
+| C | 96 / 96 | Also run under ASan/UBSan/LeakSanitizer in CI |
+| C++ | 96 / 96 | Also run under ASan/UBSan/LeakSanitizer in CI |
 
 ## Supported on every target
 
@@ -33,6 +33,16 @@ interpreter prints.
   everywhere, never truncation or `undefined`
 - Text: joining with `+`, comparison, character indexing (Unicode, negative positions from the end)
 - Lists: literals, nested lists, lists of objects, shared-reference mutation through parameters, value equality
+- Booleans are a distinct type from numbers: `true == 1` is `false`,
+  `1 in [true]` is `false`, bool arithmetic and ordering are errors,
+  conditions and `AND`/`OR`/`NOT` need true/false values. Whole/decimal
+  numbers compare by value across `int`/`float`/`number` in equality and
+  membership, nested included; class instances compare by identity at
+  any nesting depth
+- `RANGE` as a value materializes an ordinary list (`RANGE 1 TO 3 ==
+  [1, 2, 3]`, appendable and aliasable); a counted `for` loop over
+  `RANGE` stays lazy. Dynamic bounds/steps at 64-bit extremes (step =
+  smallest whole number) are exact, sanitizer-clean on C/C++
 - `sum(xs)`, `min(xs)` / `max(xs)` and variadic `min(a, b, c)`: checked
   everywhere (whole-number sum overflow is an error; `min`/`max` of an
   empty list is an error)
@@ -102,7 +112,12 @@ not print a wrong value. Remaining honest limits:
   types (`array[array[int]]` rows, then `array[array[number]]` rows) is
   refused at compile time on compiled targets — one variable has one
   type there, and widening it would detach the row from its grid. Use a
-  second loop variable name.
+  second loop variable name. The same limit applies inside one loop:
+  reassigning a declared-row loop variable to a fresh list and then
+  widening it (`row = [9]`, then `append 3.5 to row`) is accepted by the
+  interpreter and Python target (the fresh list carries no contract)
+  and rejected on compiled targets, where the variable keeps its
+  declared row type. Append through a differently-named variable.
 - An unannotated parameter that receives declared lists of different
   element types (say `array[int]` at one call and `array[float]` at
   another) takes the narrowest contract on compiled targets, so the

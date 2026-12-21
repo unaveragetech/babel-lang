@@ -80,6 +80,29 @@ ERROR_PROGRAMS = {
     "overflow_sub_min": "x = -9223372036854775808\nprint x - 1\n",
     "overflow_mul_min_neg": "x = -9223372036854775808\nprint x * -1\n",
     "overflow_add_max": "x = 9223372036854775807\nprint x + x\n",
+    # Round 6: booleans are a distinct type from numbers. Arithmetic and
+    # ordering with a true/false value are errors on every target;
+    # equality is false instead (conformance case 95).
+    "bool_add": "print true + 1\n",
+    "bool_sub": "print 1 - false\n",
+    "bool_mul": "print true * 2\n",
+    "bool_div": "print true / 2\n",
+    "bool_mod": "print true % 2\n",
+    "bool_pow": "print true ** 2\n",
+    "bool_neg": "print -true\n",
+    "bool_order_number": "print true < 2\n",
+    "bool_order_bool": "print true > false\n",
+    "bool_abs": "print abs(true)\n",
+    "bool_sum": "print sum([true])\n",
+    "bool_min": "print min([true, false])\n",
+    "bool_max_variadic": "print max(true, 1)\n",
+    "bool_add_assign": "x = true\nx += 1\nprint x\n",
+    "not_number": "print NOT 1\n",
+    "and_number": "print 1 AND true\n",
+    "or_number": "print false OR 1\n",
+    "condition_number": "x = 1\nif x\n    print 1\n",
+    "in_scalar": "print 1 in 5\n",
+    "range_step_zero": "step = 0\nprint RANGE 1 TO 3 STEP step\n",
 }
 
 TARGET_TOOLS = {

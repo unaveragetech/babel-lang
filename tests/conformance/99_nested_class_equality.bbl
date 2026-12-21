@@ -1,0 +1,23 @@
+COMMENT Class instances compare by identity at any nesting depth
+class P
+    function init(self, x: int)
+        self.x = x
+        self.items = [x]
+a = NEW P WITH 1
+b = NEW P WITH 1
+print a == b
+print a == a
+print [a] == [a]
+print [a] == [b]
+print [[a]] == [[a]]
+print [[a]] == [[b]]
+print [a] in [[a]]
+print [b] in [[a]]
+print a in [a]
+print b in [a]
+print a.items == [1]
+print a.items == [1.0]
+function wrap(v)
+    return [[v]]
+print wrap(a) == [[a]]
+print wrap(a) == [[b]]

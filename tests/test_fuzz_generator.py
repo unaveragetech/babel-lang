@@ -38,9 +38,14 @@ def test_generated_programs_are_strict_clean_and_run():
 
 
 def test_generator_covers_edge_shapes():
-    sources = [fuzz.Program(seed).source() for seed in range(60)]
+    # 200 seeds: the edge-shape list grows each round, and every shape
+    # must still actually be generated, not just listed.
+    sources = [fuzz.Program(seed).source() for seed in range(200)]
     joined = "\n".join(sources)
     for shape in ("pair2(tick(1), tick(10))", "append 99 to grow",
                   "for each sv in snap", "9007199254740991", "2 ** exp_neg",
-                  "[1, 2] + [3]"):
+                  "[1, 2] + [3]",
+                  # Round 6 shapes
+                  "true == 1", "cross_i == cross_f", "bool_xs",
+                  "[[edge_q]] == [[edge_q]]", "range_xs == [1, 2, 3]"):
         assert shape in joined, shape

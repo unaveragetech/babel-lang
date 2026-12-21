@@ -128,6 +128,7 @@ _HELPERS: dict[str, list[str]] = {
         "}",
     ],
     "_babel_set": ["fn _babel_set(b: &Rc<RefCell<Vec<i64>>>, i: i64, v: i64) -> i64 { b.borrow_mut()[i as usize] = v; v }"],
+    "_babel_false": ["fn _babel_false<T, U>(_: &T, _: &U) -> bool { false }"],
     "_babel_mem_new": [
         "fn _babel_mem_new(size: i64) -> Rc<RefCell<Vec<i64>>> {",
         "    if size < 0 { panic!(\"MEM_NEW size cannot be negative\"); }",
@@ -208,6 +209,8 @@ class RustEmitter(Emitter):
     def __init__(self, program: Any):
         super().__init__(program)
         self._tmp = 0
+        self._eq_helpers: dict[str, list[str]] = {}
+        self._has_helpers: dict[str, list[str]] = {}
 
     def tmp(self, prefix: str) -> str:
         self._tmp += 1
@@ -273,9 +276,11 @@ class RustEmitter(Emitter):
         self.w("}")
         body = "\n".join(self.out).rstrip()
         head = ["#![allow(warnings)]", "use std::cell::RefCell;", "use std::rc::Rc;", ""]
-        used = body + ("\nShow" if "Show::show" in body else "") + ("\nbat" if ".bat_mut(" in body else "")
+        generated = [line for lines in list(self._eq_helpers.values()) + list(self._has_helpers.values())
+                     for line in lines]
+        used = body + "\n" + "\n".join(generated) + ("\nShow" if "Show::show" in body else "") + ("\nbat" if ".bat_mut(" in body else "")
         helpers = self.gate(_HELPERS, used)
-        return "\n".join(head + helpers + [""]) + "\n" + body + "\n"
+        return "\n".join(head + helpers + generated + [""]) + "\n" + body + "\n"
 
     def params_code(self, info: FuncInfo) -> str:
         parts = [f"mut {self.name(name)}: {self.tn(t)}" for name, t in info.params]
@@ -457,32 +462,64 @@ class RustEmitter(Emitter):
             expr = f"({self.compare_codes(n[2][i][0], operands[i], temps[i], operands[i + 1], temps[i + 1])} && {{ let {temps[i + 2]} = {self.expr(operands[i + 2])}; {expr} }})"
         return f"{{ let {temps[0]} = {self.expr(operands[0])}; let {temps[1]} = {self.expr(operands[1])}; {expr} }}"
 
-    def compare_codes(self, op: str, left: tuple, a: str, right: tuple, b: str) -> str:
-        if op in ("in", "not in"):
-            rt = self.tt(right)
-            if rt != STRING and is_list(rt):
-                a = self.coerce(a, self.tt(left), rt[1])
-            code = self.str_contains(b, a) if rt == STRING else self.contains(b, rt, a)
-            return code if op == "in" else f"(!{code})"
-        if op in ("==", "!=") and is_list(self.tt(left)):
-            lt2, rt2 = self.tt(left), self.tt(right)
-            if is_list(rt2) and lt2 != rt2:
-                if self._list_convertible(rt2, lt2):
-                    b = self.coerce(b, rt2, lt2)
-                elif self._list_convertible(lt2, rt2):
-                    a = self.coerce(a, lt2, rt2)
-                else:
-                    return "false" if op == "==" else "true"
-            code = f"({a} == {b})"
-            return code if op == "==" else f"(!{code})"
-        lt = self.tt(left)
-        if NUMBER in (lt, self.tt(right)):
-            return self.num_compare(op, a, lt, b, self.tt(right))
-        if is_obj(lt) and op in ("==", "!="):
-            same = f"Rc::ptr_eq(&{a}, &{b})"
-            return same if op == "==" else f"(!{same})"
-        a2, b2 = self.num_pair(a, lt, b, self.tt(right))
+    def false_after(self, a: str, b: str) -> str:
+        return f"_babel_false(&({a}), &({b}))"
+
+    def eq_code(self, lt: Any, a: str, rt: Any, b: str) -> str:
+        if is_obj(lt):
+            # Class instances compare by identity, as in the reference.
+            return f"Rc::ptr_eq(&{a}, &{b})"
+        a2, b2 = self.num_pair(a, lt, b, rt)
+        return f"({a2} == {b2})"
+
+    def order_code(self, op: str, lt: Any, a: str, rt: Any, b: str) -> str:
+        a2, b2 = self.num_pair(a, lt, b, rt)
         return f"({a2} {op} {b2})"
+
+    # -- typed equality/membership helpers -----------------------------------
+    # Vec::contains and == need PartialEq on the element type, which class
+    # instances (Rc<RefCell<P>>) do not have: [[a]] contains [a] failed to
+    # compile (Round 6 R5-03). Generate one helper per list type instead,
+    # applying identity semantics to instances at any nesting depth.
+    def _mangle(self, t: Any) -> str:
+        if is_list(t):
+            return "list_" + self._mangle(t[1])
+        if is_obj(t):
+            return "obj_" + t[1]
+        return str(t)
+
+    def _elem_eq(self, elem: Any, x: str, y: str) -> str:
+        if is_obj(elem):
+            return f"Rc::ptr_eq({x}, {y})"
+        if is_list(elem):
+            return f"{self._eq_helper(elem)}({x}, {y})"
+        return f"({x} == {y})"
+
+    def _eq_helper(self, t: Any) -> str:
+        name = "_babel_eq_" + self._mangle(t)
+        if name not in self._eq_helpers:
+            self._eq_helpers[name] = []  # reserve first: nested helpers register after
+            elem = t[1]
+            self._eq_helpers[name] = [
+                f"fn {name}(a: &{self.tn(t)}, b: &{self.tn(t)}) -> bool {{",
+                "    let a = a.borrow();",
+                "    let b = b.borrow();",
+                f"    a.len() == b.len() && a.iter().zip(b.iter()).all(|(x, y)| {self._elem_eq(elem, 'x', 'y')})",
+                "}",
+            ]
+        return name
+
+    def _has_helper(self, t: Any) -> str:
+        name = "_babel_has_" + self._mangle(t)
+        if name not in self._has_helpers:
+            self._has_helpers[name] = []
+            elem = t[1]
+            self._has_helpers[name] = [
+                f"fn {name}(seq: &{self.tn(t)}, item: &{self.tn(elem)}) -> bool {{",
+                f"    seq.borrow().iter().any(|e| {self._elem_eq(elem, 'e', 'item')})",
+                "}",
+            ]
+        return name
 
     # -- statements ----------------------------------------------------------------
     def s_ReturnStmt(self, s: Any) -> None:
@@ -524,6 +561,8 @@ class RustEmitter(Emitter):
         node = tree(s.expr)
         t = self.scope.vars.get(s.name) or self.ty.main.vars.get(s.name)
         et = self.tt(node)
+        if t == BOOL or et == BOOL:
+            raise CodegenError("true/false is not a number: += needs numbers")
         if t == NUMBER or et == NUMBER:
             code = self.coerce(self.num_bin("+", self.name(s.name), t, self.expr(node), et), NUMBER, t)
         elif t in (INT, FLOAT) and et in (INT, FLOAT):
@@ -569,11 +608,16 @@ class RustEmitter(Emitter):
                 self.w(f"let {lo_name} = {lo};")
                 self.w(f"let {hi_name} = {hi};")
                 lo, hi = lo_name, hi_name
-            if step > 0:
-                seq = f"({lo}..={hi})" + (f".step_by({step})" if step != 1 else "")
-            else:
-                seq = f"({hi}..={lo}).rev()" + (f".step_by({-step})" if step != -1 else "")
-            self.w(f"for {loop_name} in {seq} {{")
+            counter, done, hi_name = self.tmp("n"), self.tmp("done"), self.tmp("hi")
+            cmp = "<=" if step > 0 else ">="
+            self.w(f"let mut {counter}: i64 = {lo};")
+            self.w(f"let {hi_name}: i64 = {hi};")
+            self.w(f"let mut {done} = false;")
+            self.w(f"while !{done} && {counter} {cmp} {hi_name} {{")
+            self.level += 1
+            self.w(f"let {loop_name} = {counter};")
+            self.w(f"if ({hi_name} as i128 - {counter} as i128).abs() < ({step} as i128).abs() {{ {done} = true; }} else {{ {counter} += {step}; }}")
+            self.level -= 1
         else:
             holder = self.tmp("it")
             self.w(f"let {holder} = {self.rc(it)}.borrow().clone();")
@@ -671,17 +715,13 @@ class RustEmitter(Emitter):
         return self.compare_codes(op, left, a, right, b)
 
     def contains(self, seq: str, seq_type: Any, item: str) -> str:
-        if is_list(seq_type) and is_obj(seq_type[1]):
-            # Class instances compare by identity (as in the reference);
-            # Vec::contains would need PartialEq on the instance type.
-            return f"{seq}.borrow().iter().any(|e| Rc::ptr_eq(e, &{item}))"
-        return f"{seq}.borrow().contains(&{item})"
+        return f"{self._has_helper(seq_type)}(&({seq}), &({item}))"
 
     def str_contains(self, text: str, part: str) -> str:
         return f"{text}.contains({part}.as_str())"
 
-    def list_eq_codes(self, left: tuple, a: str, b: str) -> str:
-        return f"({a} == {b})"
+    def list_eq_codes(self, left: tuple, a: str, b: str, eq_type: Any = None) -> str:
+        return f"{self._eq_helper(eq_type or self.tt(left))}(&({a}), &({b}))"
 
     def lend(self, codes: list[str], build) -> str:
         """Evaluate arguments into temporaries first, so a borrow of `db[i]` has ended

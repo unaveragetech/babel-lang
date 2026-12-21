@@ -1,0 +1,20 @@
+COMMENT Cross-numeric equality/membership compare as number, both orders
+xs: array[int] = [1, 2]
+ys: array[float] = [1.0, 2.0]
+zs: array[number] = [1, 2.0]
+print xs == ys
+print ys == xs
+print xs != ys
+print xs == zs
+print zs == xs
+print ys == zs
+print zs == ys
+print [[1], [2]] == [[1.0], [2.0]]
+print [[1.0]] == [[1]]
+print 1.0 in xs
+print 1 in ys
+print 1.5 in xs
+print 2 in zs
+print 2.0 in zs
+print [1] in [[1.0], [2.0]]
+print [1.0] in [[1], [2]]

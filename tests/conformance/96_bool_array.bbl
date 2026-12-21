@@ -1,0 +1,21 @@
+COMMENT array[bool]: membership, equality, index, append, iteration, nested
+xs: array[bool] = [true, false]
+print true in xs
+print false in xs
+print xs == [true, false]
+print xs != [false, true]
+print xs[0]
+print xs[1]
+append true to xs
+print xs
+for each b in xs
+    print b
+nested: array[array[bool]] = [[true], [false, true]]
+print nested
+print [true] in nested
+print [false] in nested
+print nested == [[true], [false, true]]
+function flip(bs: array[bool]) -> array[bool]
+    return bs
+print flip(xs)
+print flip([false])

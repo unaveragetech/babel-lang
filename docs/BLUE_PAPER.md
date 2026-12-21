@@ -168,9 +168,31 @@ with a plain written position like `xs[7]`. No "undefined" leaks through.
 
 **Builder:** `LENGTH OF` and `s[i]` count characters, not bytes, on every target.
 
-**Newcomer:** Adding true and false?
+**Newcomer:** Adding true and false? Is `true` equal to `1`?
 
-**Builder:** The interpreter treats them as 1 and 0. That is an accident of what it is built on, not a feature. Don't.
+**Builder:** No, and no. Booleans are a distinct type from numbers, on
+every target. `true == 1` is `false`, `1 in [true]` is `false`, and
+`[true] == [1]` is `false` — the interpreter does not leak Python's
+bool-is-an-int accident. Arithmetic with a true/false value (`true + 1`,
+`abs(true)`, `sum([true])`) is an error, and so is ordering one
+(`true < 2`, `true > false`): booleans have no ordering. `AND`, `OR`,
+`NOT` and conditions need true/false values, not numbers. Whole and
+decimal numbers still compare by value: `1 == 1.0`, `[1, 2] == [1.0, 2.0]`
+and `1.0 in [1, 2]` are all `true`, and class instances compare by
+identity at any nesting depth (`[[a]] == [[a]]`, never `[[a]] == [[b]]`
+for a different instance `b` with the same fields).
+
+**Newcomer:** What is `RANGE 1 TO 3` when I keep it in a variable?
+
+**Builder:** An ordinary list, `[1, 2, 3]`. It compares equal to that
+list, you can append to it, alias it and mutate it like any list, and
+`xs: array[int] = RANGE 5 TO 7` works. The honest cost: keeping a range
+materializes it, so `xs = RANGE 1 TO 100000000` builds a hundred-million
+element list. A counted loop is different — `for i in RANGE 1 TO
+3000000` stays lazy and builds nothing. Dynamic bounds and steps at the
+64-bit extremes behave the same everywhere: `RANGE 0 TO lo STEP lo` with
+`lo` the smallest whole number is `[0, lo]`, with no overflow in the
+step arithmetic.
 
 **Newcomer:** `2 ** n` where `n` turns out negative?
 
@@ -257,7 +279,6 @@ uses RAII and shared pointers.
 
 **Builder:** Honest list:
 
-- whether true/false should be usable as numbers;
 - standard input and files, which don't exist yet;
 - real memory management in the C target beyond the exit-time arena;
 - whether JavaScript/TypeScript should get full 64-bit integers via BigInt,
