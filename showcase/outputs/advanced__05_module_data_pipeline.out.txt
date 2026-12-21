@@ -1,4 +1,4 @@
-script: showcase\advanced\05_module_data_pipeline.bbl
+script: showcase\advanced\05_module_data_pipeline.uni
 returncode: 0
 
 --- STDOUT ---

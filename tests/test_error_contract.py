@@ -10,7 +10,7 @@ import pytest
 ROOT_DIR = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT_DIR))
 
-from babel_interpreter import BabelError, BabelInterpreter
+from unilingua_interpreter import UnilinguaError, UnilinguaInterpreter
 
 ERROR_PROGRAMS = {
     "overflow_add": "x = 9223372036854775807\nprint x + 1\n",
@@ -120,17 +120,17 @@ AVAILABLE = [t for t, tool in TARGET_TOOLS.items() if tool]
 
 @pytest.mark.parametrize("name", sorted(ERROR_PROGRAMS))
 def test_reference_rejects(name):
-    with pytest.raises(BabelError):
-        BabelInterpreter().run(ERROR_PROGRAMS[name] + 'print "WRONG"\n')
+    with pytest.raises(UnilinguaError):
+        UnilinguaInterpreter().run(ERROR_PROGRAMS[name] + 'print "WRONG"\n')
 
 
 @pytest.mark.parametrize("target", AVAILABLE)
 @pytest.mark.parametrize("name", sorted(ERROR_PROGRAMS))
 def test_target_rejects(name, target, tmp_path):
-    prog = tmp_path / f"{name}.bbl"
+    prog = tmp_path / f"{name}.uni"
     prog.write_text(ERROR_PROGRAMS[name] + 'print "WRONG"\n', encoding="utf-8")
     proc = subprocess.run(
-        [sys.executable, str(ROOT_DIR / "babel_interpreter.py"), str(prog), target],
+        [sys.executable, str(ROOT_DIR / "unilingua_interpreter.py"), str(prog), target],
         capture_output=True, text=True, timeout=120, cwd=tmp_path,
     )
     assert proc.returncode != 0, (name, target, proc.stdout, proc.stderr)
@@ -140,16 +140,16 @@ def test_target_rejects(name, target, tmp_path):
 def test_js_ts_reject_unsafe_integer_literal(tmp_path):
     # 2^53 + 1 cannot be represented exactly; JS/TS must refuse loudly
     # instead of printing the rounded neighbour.
-    prog = tmp_path / "big.bbl"
+    prog = tmp_path / "big.uni"
     prog.write_text("print 9007199254740993\n", encoding="utf-8")
     for target in ("js", "ts"):
         if not TARGET_TOOLS[target]:
             continue
         proc = subprocess.run(
-            [sys.executable, str(ROOT_DIR / "babel_interpreter.py"), str(prog), target],
+            [sys.executable, str(ROOT_DIR / "unilingua_interpreter.py"), str(prog), target],
             capture_output=True, text=True, timeout=120, cwd=tmp_path,
         )
         assert proc.returncode != 0, (target, proc.stdout)
         assert "9007199254740992" not in proc.stdout
     # The reference and 64-bit targets handle it exactly.
-    assert BabelInterpreter().run("print 9007199254740993\n") == ["9007199254740993"]
+    assert UnilinguaInterpreter().run("print 9007199254740993\n") == ["9007199254740993"]

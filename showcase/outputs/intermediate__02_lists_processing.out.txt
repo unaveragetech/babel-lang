@@ -1,4 +1,4 @@
-script: showcase\intermediate\02_lists_processing.bbl
+script: showcase\intermediate\02_lists_processing.uni
 returncode: 0
 
 --- STDOUT ---

@@ -1,4 +1,4 @@
-fn _babel_range(start: i32, end: i32, step: i32) -> Vec<i32> {
+fn _unilingua_range(start: i32, end: i32, step: i32) -> Vec<i32> {
     let mut values = Vec::new();
     if step == 0 { return values; }
     let mut value = start;
@@ -12,7 +12,7 @@ fn _babel_range(start: i32, end: i32, step: i32) -> Vec<i32> {
 
 fn print_header() {
     println!("{}", vec![format!("{}", "============================================")].join(""));
-    println!("{}", vec![format!("{}", "      BABEL CROSS-LANG TERMINAL SHOWCASE    ")].join(""));
+    println!("{}", vec![format!("{}", "      UNILINGUA CROSS-LANG TERMINAL SHOWCASE    ")].join(""));
     println!("{}", vec![format!("{}", "============================================")].join(""));
 }
 
@@ -36,7 +36,7 @@ fn show_menu(page: i32) {
     else {
         println!("{}", vec![format!("{}", "1) Exit summary")].join(""));
         println!("{}", vec![format!("{}", "2) Output complete")].join(""));
-        println!("{}", vec![format!("{}", "3) Thank you for testing Babel")].join(""));
+        println!("{}", vec![format!("{}", "3) Thank you for testing Unilingua")].join(""));
     }
 }
 
@@ -93,7 +93,7 @@ fn run_prime_panel(limit: i32) {
     println!("{}", vec![format!("{}", "")].join(""));
     println!("{}", vec![format!("{}", "[Prime Scanner Panel]")].join(""));
     println!("{}", vec![format!("{}", "scan limit="), format!("{:?}", limit)].join(""));
-    for p in _babel_range(1, limit, 1) {
+    for p in _unilingua_range(1, limit, 1) {
         if p == 9 {
             continue;
         }
@@ -120,8 +120,8 @@ fn run_footer() {
 }
 
 fn main() {
-    /* Cross-language Babel TUI showcase */
-    // This script is designed to be cross-target friendly and showcase core Babel features.
+    /* Cross-language Unilingua TUI showcase */
+    // This script is designed to be cross-target friendly and showcase core Unilingua features.
     print_header();
     let mut page = 1;
     while page <= 3 {

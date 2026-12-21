@@ -21,7 +21,7 @@ class JavaRules:
     def transform_function_def(self, name: str, args: str, return_type: Optional[str] = None) -> str:
         if return_type is None:
             return_type = "int"
-        # Convert Babel/Python-style args to Java-style
+        # Convert Unilingua/Python-style args to Java-style
         java_args = []
         if args:
             for arg in args.split(","):

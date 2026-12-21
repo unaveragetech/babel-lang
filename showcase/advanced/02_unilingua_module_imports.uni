@@ -1,0 +1,8 @@
+COMMENT Advanced 02: IMPORT UNILINGUA module and call exported functions
+IMPORT UNILINGUA "./modules/math_tools.uni" AS tools
+
+SET n TO 6
+PRINT "module=" + tools.module_name
+PRINT "square(" + n + ")=" + tools.square(n)
+PRINT "cube(" + n + ")=" + tools.cube(n)
+PRINT "sum_to_n(" + n + ")=" + tools.sum_to_n(n)

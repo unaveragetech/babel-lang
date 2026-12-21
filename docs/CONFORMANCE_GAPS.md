@@ -1,6 +1,6 @@
-# Babel conformance gaps
+# Unilingua conformance gaps
 
-93 cases x 7 targets.
+99 cases x 7 targets.
 
 | case | python | js | ts | java | rust | c | cpp |
 |---|---|---|---|---|---|---|---|
@@ -85,7 +85,6 @@
 | 79_negative_exponent_runtime | ok | ok | ok | ok | ok | ok | ok |
 | 80_list_concat | ok | ok | ok | ok | ok | ok | ok |
 | 81_for_each_snapshot | ok | ok | ok | ok | ok | ok | ok |
-
 | 82_exact_power_runtime | ok | ok | ok | ok | ok | ok | ok |
 | 83_annotation_contract | ok | ok | ok | ok | ok | ok | ok |
 | 84_mem_whole_numbers | ok | ok | ok | ok | ok | ok | ok |
@@ -95,9 +94,15 @@
 | 88_alias_contract | ok | ok | ok | ok | ok | ok | ok |
 | 89_sum_min_max | ok | ok | ok | ok | ok | ok | ok |
 | 90_string_sharing | ok | ok | ok | ok | ok | ok | ok |
-| 91_remainder_boundaries | ok | n/a | n/a | ok | ok | ok | ok |
+| 91_remainder_boundaries | ok | . | . | ok | ok | ok | ok |
 | 92_nested_iteration_contract | ok | ok | ok | ok | ok | ok | ok |
 | 93_number_equality_membership | ok | ok | ok | ok | ok | ok | ok |
+| 94_range_materialized | ok | ok | ok | ok | ok | ok | ok |
+| 95_bool_distinct | ok | ok | ok | ok | ok | ok | ok |
+| 96_bool_array | ok | ok | ok | ok | ok | ok | ok |
+| 97_cross_numeric_equality | ok | ok | ok | ok | ok | ok | ok |
+| 98_range_extremes | ok | . | . | ok | ok | ok | ok |
+| 99_nested_class_equality | ok | ok | ok | ok | ok | ok | ok |
 
 ## Failures by target
 

@@ -1,0 +1,11 @@
+COMMENT Arguments are worked out left to right, in Unilingua order
+state = [0]
+function bump(step)
+    state[0] = state[0] + step
+    return state[0]
+function pair(p, q)
+    return p * 10 + q
+print pair(bump(1), bump(1))
+print pair(bump(10), pair(bump(1), bump(1)))
+xs = [100, 200, 300]
+print xs[bump(0) - 13]

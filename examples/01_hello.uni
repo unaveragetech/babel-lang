@@ -1,0 +1,4 @@
+COMMENT The smallest Unilingua program
+print "Hello, world"
+name = "Ada"
+print "Nice to meet you, " + name

@@ -9,12 +9,12 @@ from pathlib import Path
 ROOT_DIR = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT_DIR))
 
-from babel_interpreter import BabelInterpreter
+from unilingua_interpreter import UnilinguaInterpreter
 from lang_rules.rules_factory import TargetLang
 
 
 def run_generated_python(source: str) -> tuple[str, float]:
-    code = BabelInterpreter(TargetLang.PYTHON).compile(source)
+    code = UnilinguaInterpreter(TargetLang.PYTHON).compile(source)
     out = io.StringIO()
     start = time.monotonic()
     with redirect_stdout(out):
@@ -61,7 +61,7 @@ def test_python_db_like_workload():
         "print min(table[0])\n"
         "print max(table[199])\n"
     )
-    expected = BabelInterpreter().run(source)
+    expected = UnilinguaInterpreter().run(source)
     out, elapsed = run_generated_python(source)
     assert out.splitlines() == expected
     assert elapsed < 5.0, f"DB-like workload took {elapsed:.2f}s"
@@ -77,23 +77,23 @@ def test_js_plain_numbers_pay_no_tagging_cost():
         "print y * 2.0\n"
     )
     for lang in (TargetLang.JAVASCRIPT, TargetLang.TYPESCRIPT):
-        generated = BabelInterpreter(lang).compile(source)
-        assert "_BabelNumber" not in generated
-        assert "_babel_num" not in generated
+        generated = UnilinguaInterpreter(lang).compile(source)
+        assert "_UnilinguaNumber" not in generated
+        assert "_unilingua_num" not in generated
     # A number-typed program does carry the discriminator.
-    generated = BabelInterpreter(TargetLang.JAVASCRIPT).compile(
+    generated = UnilinguaInterpreter(TargetLang.JAVASCRIPT).compile(
         "n: number = 3.0\nprint n\n")
-    assert "_babel_d" in generated
+    assert "_unilingua_d" in generated
 
 
 def test_object_element_contract_and_widening_copy():
     # Mutation through an alias is enforced; widening copies.
     import pytest
-    from babel_interpreter import BabelError
-    with pytest.raises(BabelError):
-        BabelInterpreter().run(
+    from unilingua_interpreter import UnilinguaError
+    with pytest.raises(UnilinguaError):
+        UnilinguaInterpreter().run(
             "xs: array[int] = [1, 2]\nys = xs\nappend 3.5 to ys\nprint xs\n")
-    out = BabelInterpreter().run(
+    out = UnilinguaInterpreter().run(
         "xs: array[int] = [1, 2]\n"
         "ys: array[float] = xs\n"
         "ys[0] = 2.5\n"

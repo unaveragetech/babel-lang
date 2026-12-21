@@ -8,7 +8,7 @@ from ide.backend_server import app
 
 
 BROKEN_RUNTIME_SNIPPET = """DEFINE announce(message: string) -> void
-    PRINT \"Babel says: \" + message
+    PRINT \"Unilingua says: \" + message
 END FUNCTION
 
 CALL announce WITH \"write once, translate everywhere\"
@@ -28,12 +28,12 @@ def test_run_interpreter_surfaces_runtime_failures_in_diagnostics(monkeypatch):
             self.stderr = stderr
 
     def fake_run(cmd, **kwargs):
-        if len(cmd) >= 4 and cmd[2].endswith("babel_interpreter.py") and cmd[3] == "check":
+        if len(cmd) >= 4 and cmd[2].endswith("unilingua_interpreter.py") and cmd[3] == "check":
             return DummyResult(returncode=0, stdout="No syntax problems found.\n", stderr="")
         return DummyResult(
             returncode=1,
             stdout="Compiled to output.py\nRunning output.py for language: python\nOutput:\n",
-            stderr="Traceback (most recent call last):\nNameError: name '_babel_join' is not defined\n",
+            stderr="Traceback (most recent call last):\nNameError: name '_unilingua_join' is not defined\n",
         )
 
     monkeypatch.setattr(backend.subprocess, "run", fake_run)
@@ -46,7 +46,7 @@ def test_run_interpreter_surfaces_runtime_failures_in_diagnostics(monkeypatch):
     assert data["status"] == "error"
     diagnostics = data.get("diagnostics", [])
     assert any("NameError" in line for line in diagnostics)
-    assert any("_babel_join" in line for line in diagnostics)
+    assert any("_unilingua_join" in line for line in diagnostics)
 
     # Restore just in case (monkeypatch fixture also handles this).
     monkeypatch.setattr(backend.subprocess, "run", original_run)

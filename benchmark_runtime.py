@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import time
 
-from babel_interpreter import BabelInterpreter
+from unilingua_interpreter import UnilinguaInterpreter
 
 
 BENCH_CODE = """DEFINE fib(n: int) -> int
@@ -21,7 +21,7 @@ PRINT "total=" + total
 
 
 def run_benchmark(iterations: int = 50) -> None:
-    interpreter = BabelInterpreter()
+    interpreter = UnilinguaInterpreter()
     start = time.perf_counter()
     for _ in range(iterations):
         output = interpreter.run(BENCH_CODE)

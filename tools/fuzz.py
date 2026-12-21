@@ -1,4 +1,4 @@
-"""Random-program testing: write many small Babel programs and require every target
+"""Random-program testing: write many small Unilingua programs and require every target
 to print exactly what the interpreter prints.
 
 Programs mix scalars, text, lists, loops and conditionals with (in most
@@ -279,12 +279,12 @@ def _run_error_programs(seed: int, count: int, targets: list[str], jobs: int) ->
 
     def check(job: tuple[int, str, str]) -> str | None:
         idx, source, target = job
-        with tempfile.TemporaryDirectory(prefix="babel-fuzz-err-") as td:
-            prog = Path(td) / "err.bbl"
+        with tempfile.TemporaryDirectory(prefix="unilingua-fuzz-err-") as td:
+            prog = Path(td) / "err.uni"
             prog.write_text(source, encoding="utf-8")
             try:
                 proc = subprocess.run(
-                    [sys.executable, str(ROOT / "babel_interpreter.py"), str(prog), target],
+                    [sys.executable, str(ROOT / "unilingua_interpreter.py"), str(prog), target],
                     capture_output=True, text=True, timeout=180, cwd=td)
             except subprocess.TimeoutExpired:
                 return f"error program {idx} on {target}: timed out"
@@ -331,10 +331,10 @@ def main(argv: list[str] | None = None) -> int:
     if not targets:
         parser.error("--targets must name at least one target")
 
-    work = Path(tempfile.mkdtemp(prefix="babel-fuzz-"))
+    work = Path(tempfile.mkdtemp(prefix="unilingua-fuzz-"))
     for i in range(args.count):
-        (work / f"fuzz_{args.seed}_{i:04d}.bbl").write_text(Program(args.seed + i).source(), encoding="utf-8")
-    generated = sorted(work.glob("*.bbl"))
+        (work / f"fuzz_{args.seed}_{i:04d}.uni").write_text(Program(args.seed + i).source(), encoding="utf-8")
+    generated = sorted(work.glob("*.uni"))
     if len(generated) != args.count:
         print(f"fuzz: generated {len(generated)} programs, expected {args.count}", file=sys.stderr)
         return 1
@@ -374,7 +374,7 @@ def main(argv: list[str] | None = None) -> int:
         keep_dir = ROOT / "fuzz-failures"
         keep_dir.mkdir(exist_ok=True)
         for name in failing:
-            src = work / f"{name}.bbl"
+            src = work / f"{name}.uni"
             if src.exists():
                 shutil.copy(src, keep_dir / src.name)
         for problem in problems:

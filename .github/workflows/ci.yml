@@ -1,4 +1,4 @@
-name: Babel CI
+name: Unilingua CI
 
 on:
   push:
@@ -37,12 +37,12 @@ jobs:
           import subprocess, sys, tempfile
 
           code = 'PRINT missing_name\n'
-          with tempfile.NamedTemporaryFile(mode='w', suffix='.bbl', delete=False) as f:
+          with tempfile.NamedTemporaryFile(mode='w', suffix='.uni', delete=False) as f:
               f.write(code)
               sample = f.name
 
           proc = subprocess.run(
-              [sys.executable, 'babel_interpreter.py', sample, 'check', '--strict'],
+              [sys.executable, 'unilingua_interpreter.py', sample, 'check', '--strict'],
               capture_output=True,
               text=True,
           )
@@ -73,19 +73,19 @@ jobs:
       - name: TypeScript
         run: npm install -g typescript
       - name: Toolchain report
-        run: python setup_babel.py --check
+        run: python setup_unilingua.py --check
       - name: Conformance suite
         run: python tools/conformance.py --details
       - name: Random programs
         run: python tools/fuzz.py --count 40
       - name: C and C++ with address, undefined-behaviour and leak sanitizers
         env:
-          BABEL_SANITIZE: "1"
+          UNILINGUA_SANITIZE: "1"
           ASAN_OPTIONS: "detect_leaks=1"
         run: python tools/conformance.py --targets c,cpp --details
 
   packaging:
-    # Build sdist+wheel and use the installed `babel` command from a clean
+    # Build sdist+wheel and use the installed `unilingua` command from a clean
     # venv and a different directory, the way a new user receives it.
     runs-on: ubuntu-latest
     steps:
@@ -100,12 +100,13 @@ jobs:
           ls -lh dist/
       - name: Clean-venv install and smoke test
         run: |
-          python -m venv /tmp/babel-clean
-          /tmp/babel-clean/bin/pip install dist/*.whl
+          python -m venv /tmp/unilingua-clean
+          /tmp/unilingua-clean/bin/pip install dist/*.whl
           cd /tmp
-          /tmp/babel-clean/bin/babel --version
-          printf 'for each name in ["Ada", "Grace"]\n    print "Hello, " + name + "!"\n' > hello.bbl
-          /tmp/babel-clean/bin/babel run hello.bbl
-          /tmp/babel-clean/bin/babel check hello.bbl --strict
-          /tmp/babel-clean/bin/babel hello.bbl js
-          /tmp/babel-clean/bin/babel hello.bbl c
+          /tmp/unilingua-clean/bin/unilingua --version
+          printf 'for each name in ["Ada", "Grace"]\n    print "Hello, " + name + "!"\n' > hello.uni
+          /tmp/unilingua-clean/bin/unilingua run hello.uni
+          cp hello.uni hello.bbl && /tmp/unilingua-clean/bin/unilingua run hello.bbl
+          /tmp/unilingua-clean/bin/unilingua check hello.uni --strict
+          /tmp/unilingua-clean/bin/unilingua hello.uni js
+          /tmp/unilingua-clean/bin/unilingua hello.uni c

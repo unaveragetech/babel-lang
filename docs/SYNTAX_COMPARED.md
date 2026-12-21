@@ -1,8 +1,8 @@
-# Babel next to other languages
+# Unilingua next to other languages
 
-How does Babel actually compare? This page puts the same small programs side by side, shows the numbers, and is honest about where Babel is shorter, where it isn't, and what it's really trading for.
+How does Unilingua actually compare? This page puts the same small programs side by side, shows the numbers, and is honest about where Unilingua is shorter, where it isn't, and what it's really trading for.
 
-Every non-Babel snippet below was written the way you'd normally write it and **run to make sure it prints exactly the same output** as the Babel version.
+Every non-Unilingua snippet below was written the way you'd normally write it and **run to make sure it prints exactly the same output** as the Unilingua version.
 
 ---
 
@@ -17,10 +17,10 @@ Output, in every language:
 ```
 
 <table>
-<tr><th>Babel</th><th>Python</th></tr>
+<tr><th>Unilingua</th><th>Python</th></tr>
 <tr><td>
 
-```babel
+```unilingua
 function grade(score)
     if score >= 90
         return "A"
@@ -136,10 +136,10 @@ Average: 4.25
 ```
 
 <table>
-<tr><th>Babel</th><th>Python</th></tr>
+<tr><th>Unilingua</th><th>Python</th></tr>
 <tr><td>
 
-```babel
+```unilingua
 nums = [3, 4, 8, 2]
 total = 0
 for each n in nums
@@ -230,13 +230,13 @@ int main(void) {
 
 ### Reading the charts honestly
 
-Babel is **about the same size as Python and JavaScript** (a few characters either way), a little under Rust, and roughly 40 to 60 percent of Java and C. If shortness were the whole story, Python would already have won.
+Unilingua is **about the same size as Python and JavaScript** (a few characters either way), a little under Rust, and roughly 40 to 60 percent of Java and C. If shortness were the whole story, Python would already have won.
 
-The real difference is in how many things you have to *know and remember* to write those lines. Look at what the Java and C versions needed that had nothing to do with the idea: a class wrapper, `main`, `#include`, array lengths worked out by hand, format codes like `%d` and `%g`, casts like `(double)` so that the average isn't rounded down. Babel (like Python) lets you say the idea and moves on.
+The real difference is in how many things you have to *know and remember* to write those lines. Look at what the Java and C versions needed that had nothing to do with the idea: a class wrapper, `main`, `#include`, array lengths worked out by hand, format codes like `%d` and `%g`, casts like `(double)` so that the average isn't rounded down. Unilingua (like Python) lets you say the idea and moves on.
 
 ## Little things, side by side
 
-| You want to... | Babel | Python | JavaScript | Java | Rust | C |
+| You want to... | Unilingua | Python | JavaScript | Java | Rust | C |
 |---|---|---|---|---|---|---|
 | make a variable | `x = 5` | `x = 5` | `let x = 5;` | `int x = 5;` | `let mut x = 5;` | `int x = 5;` |
 | count 1 to 5 | `for i in 1 to 5` | `for i in range(1, 6):` | `for (let i = 1; i <= 5; i++) {` | `for (int i = 1; i <= 5; i++) {` | `for i in 1..=5 {` | `for (int i = 1; i <= 5; i++) {` |
@@ -251,7 +251,7 @@ The real difference is in how many things you have to *know and remember* to wri
 
 A tick means you have to deal with it in an ordinary program.
 
-| | Babel | Python | JavaScript | Java | Rust | C |
+| | Unilingua | Python | JavaScript | Java | Rust | C |
 |---|:-:|:-:|:-:|:-:|:-:|:-:|
 | semicolons at line ends | | | ✔ (by habit) | ✔ | ✔ | ✔ |
 | braces around blocks | | | ✔ | ✔ | ✔ | ✔ |
@@ -263,9 +263,9 @@ A tick means you have to deal with it in an ordinary program.
 
 ## The quiet differences
 
-The same-looking line can mean different things in different languages. These are the surprises Babel was designed to smooth out, and why every translated program is tested against the same answers.
+The same-looking line can mean different things in different languages. These are the surprises Unilingua was designed to smooth out, and why every translated program is tested against the same answers.
 
-| Question | Babel | Python | JavaScript | Java | Rust | C |
+| Question | Unilingua | Python | JavaScript | Java | Rust | C |
 |---|---|---|---|---|---|---|
 | `10 / 4` | **2.5** | 2.5 | 2.5 | 2 | 2 | 2 |
 | `-7 % 3` | **2** | 2 | -1 | -1 | -1 | -1 |
@@ -275,13 +275,13 @@ The same-looking line can mean different things in different languages. These ar
 
 (Java, Rust and C show `2` for `10 / 4` because both numbers are whole, so the result is whole too.)
 
-Babel doesn't invent new answers here. It picks the one a person would expect, mostly the Python-friendly one, and then makes sure every language it can become gives the same one.
+Unilingua doesn't invent new answers here. It picks the one a person would expect, mostly the Python-friendly one, and then makes sure every language it can become gives the same one.
 
-## Where Babel sits
+## Where Unilingua sits
 
 ```mermaid
 flowchart LR
-    A["Babel<br/>(you write the idea)"] --> B["One meaning<br/>(the interpreter)"]
+    A["Unilingua<br/>(you write the idea)"] --> B["One meaning<br/>(the interpreter)"]
     B --> C[Python]
     B --> D[JavaScript / TypeScript]
     B --> E[Java]
@@ -289,11 +289,11 @@ flowchart LR
     B --> G["C / C++"]
 ```
 
-- **Versus Python:** about the same feel and length. Babel adds a spelled-out style (`SET x TO 5`, `CALL f WITH a AND b`), stricter and more predictable number and text rules, and the ability to become other languages.
+- **Versus Python:** about the same feel and length. Unilingua adds a spelled-out style (`SET x TO 5`, `CALL f WITH a AND b`), stricter and more predictable number and text rules, and the ability to become other languages.
 - **Versus JavaScript:** no `;`, no `{}`, no `===` vs `==`, and `+` doesn't surprise you.
-- **Versus Java / C / Rust:** the biggest saving. You describe the idea; Babel works out the types, the wrappers and the memory handling when it translates.
+- **Versus Java / C / Rust:** the biggest saving. You describe the idea; Unilingua works out the types, the wrappers and the memory handling when it translates.
 - **Versus all of them:** one program, seven possible outputs, all tested to agree.
 
 ## When you should reach for something else
 
-Babel is meant for clear, small programs and for learning. For large systems, heavy libraries, graphics, or squeezing out every last bit of speed, use the real language directly. The nice part: Babel can write the first draft in that language for you.
+Unilingua is meant for clear, small programs and for learning. For large systems, heavy libraries, graphics, or squeezing out every last bit of speed, use the real language directly. The nice part: Unilingua can write the first draft in that language for you.

@@ -1,4 +1,4 @@
-script: showcase\basic\02_variables_math.bbl
+script: showcase\basic\02_variables_math.uni
 returncode: 0
 
 --- STDOUT ---

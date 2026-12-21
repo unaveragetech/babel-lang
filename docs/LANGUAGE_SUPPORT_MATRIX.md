@@ -1,10 +1,12 @@
-# Babel Language Support Matrix
+# Unilingua Language Support Matrix
 
 What each target supports, as measured by the conformance suite
 (`tests/conformance/`, 99 programs; see [CONFORMANCE_GAPS.md](CONFORMANCE_GAPS.md)
 for the per-case matrix). Every case must print exactly what the reference
 interpreter prints.
 
+
+**Rename (0.6.0):** Babel Lang is now Unilingua. Programs use `.uni`; legacy `.bbl` files, `IMPORT BABEL`, `BABEL_*` environment variables (including `BABEL_RESTRICT_IMPORTS`) and a deprecated `babel` command still work for one version.
 | Target | Conformance | Notes |
 |---|---|---|
 | Python | 99 / 99 | Also the only target with `IMPORT`, pointers, slices and dictionaries |
@@ -51,9 +53,9 @@ interpreter prints.
 - Classes: constructors, methods, object sharing, list fields
 - Portable memory helpers (`MEM_NEW`, `MEM_GET`, `MEM_SET`, `MEM_LEN`)
 - Comments, keyword-named variables, reserved-name remapping per target
-  (a Babel variable called `printf` or `class` still compiles everywhere)
+  (a Unilingua variable called `printf` or `class` still compiles everywhere)
 
-Types are inferred from the whole program (`babel_typer.py`); annotations
+Types are inferred from the whole program (`unilingua_typer.py`); annotations
 (`score: int`) are optional, help when inference cannot tell, and are
 enforced where written (see above). `number` is the whole-or-decimal type
 of `int ** int`; it can also be written as an annotation. A `number`
@@ -83,7 +85,7 @@ the original.
 
 ## Interpreter / Python target only
 
-- `IMPORT` of Python modules and `IMPORT BABEL` file modules
+- `IMPORT` of Python modules and `IMPORT UNILINGUA` file modules
 - Pointers (`ADDRESS OF`, `DEREF`)
 - Slices and dictionaries
 - `sorted(xs)` and the Python-style casts `str(x)`, `int(x)`, `float(x)`,
@@ -126,14 +128,14 @@ not print a wrong value. Remaining honest limits:
 
 ## IDE
 
-The browser IDE (`babel ide`, or `python start_ide.py` in a clone) runs programs with
-`BABEL_RESTRICT_IMPORTS=1`: `IMPORT` is limited to a safe standard-library
+The browser IDE (`unilingua ide`, or `python start_ide.py` in a clone) runs programs with
+`UNILINGUA_RESTRICT_IMPORTS=1`: `IMPORT` is limited to a safe standard-library
 allowlist (math, random, statistics, datetime, time, json, re,
-itertools, collections) and `IMPORT BABEL` is refused; `str.format` and
+itertools, collections) and `IMPORT UNILINGUA` is refused; `str.format` and
 `string.Formatter` are also refused, since format specs can reach private
 attributes. The allowlist is a seatbelt, not a sandbox: allowed modules can
 still burn CPU (`re`, `itertools`, `time.sleep`), bounded by the IDE's run
 timeout. The IDE server only answers requests from localhost and requires
 exact same-origin (scheme, host and port) when an `Origin` header is
 present, since it executes the programs it is sent. Running from the command line has no such
-restriction: a Babel program there is as trusted as a Python program.
+restriction: a Unilingua program there is as trusted as a Python program.

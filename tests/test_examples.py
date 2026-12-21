@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Test script for Babel tutorial examples
+Test script for Unilingua tutorial examples
 Tests all examples for Python, Java, and JavaScript
 """
 
@@ -97,11 +97,11 @@ ELSE IF test_num % 2 = 0 OR test_num % 3 = 0
 ELSE
     PRINT test_num + " is prime"
 END IF''',
-    'text': '''SET message TO "Hello Babel"
-SET word_count TO 2  // Hello, Babel
+    'text': '''SET message TO "Hello Unilingua"
+SET word_count TO 2  // Hello, Unilingua
 PRINT "Message: " + message
 PRINT "Word count: " + word_count
-PRINT "This demonstrates string operations in Babel"'''
+PRINT "This demonstrates string operations in Unilingua"'''
 }
 
 languages = ['python', 'java', 'js']
@@ -110,14 +110,14 @@ def run_example(name, code, lang):
     print(f"\n=== Testing {name} in {lang.upper()} ===")
 
     # Write code to temp file
-    with tempfile.NamedTemporaryFile(mode='w', suffix='.bbl', delete=False) as f:
+    with tempfile.NamedTemporaryFile(mode='w', suffix='.uni', delete=False) as f:
         f.write(code)
         bbl_file = f.name
 
     try:
-        # Run babel interpreter
+        # Run unilingua interpreter
         result = subprocess.run(  # nosec B603 - trusted local command vector for test execution
-            [sys.executable, str(ROOT_DIR / 'babel_interpreter.py'), bbl_file, lang],
+            [sys.executable, str(ROOT_DIR / 'unilingua_interpreter.py'), bbl_file, lang],
             capture_output=True, text=True, timeout=30, check=False
         )
 
@@ -155,12 +155,12 @@ import pytest
 
 @pytest.mark.parametrize("name", sorted(examples))
 def test_tutorial_example_runs(name):
-    with tempfile.NamedTemporaryFile(mode="w", suffix=".bbl", delete=False) as f:
+    with tempfile.NamedTemporaryFile(mode="w", suffix=".uni", delete=False) as f:
         f.write(examples[name])
         path = f.name
     try:
         result = subprocess.run(  # nosec B603 - trusted local command vector for test execution
-            [sys.executable, str(ROOT_DIR / "babel_interpreter.py"), path, "run"],
+            [sys.executable, str(ROOT_DIR / "unilingua_interpreter.py"), path, "run"],
             capture_output=True, text=True, timeout=30, check=False,
         )
         assert result.returncode == 0, result.stderr
@@ -169,7 +169,7 @@ def test_tutorial_example_runs(name):
 
 
 def main():
-    print("Babel Tutorial Examples Test Suite")
+    print("Unilingua Tutorial Examples Test Suite")
     print("===================================")
 
     for lang in languages:

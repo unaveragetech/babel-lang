@@ -1,6 +1,6 @@
-# The Babel Blue Paper
+# The Unilingua Blue Paper
 
-A white paper explains a system. A blue paper talks it over. This one is a conversation about Babel: what it is like to write, why the syntax looks the way it does, what happens underneath, and where the edges are.
+A white paper explains a system. A blue paper talks it over. This one is a conversation about Unilingua: what it is like to write, why the syntax looks the way it does, what happens underneath, and where the edges are.
 
 The two voices are **the Newcomer**, who has written some code in other languages and is suspicious, and **the Builder**, who answers plainly.
 
@@ -14,13 +14,13 @@ The two voices are **the Newcomer**, who has written some code in other language
 
 **Newcomer:** Python already fixed most of that.
 
-**Builder:** Much of it, and Babel owes it a lot. Two differences. First, Babel also accepts a spelled-out style that reads like instructions. Second, a Babel program can become JavaScript, TypeScript, Java, Rust, C or C++ as well as Python, and it is tested to print the same thing in each.
+**Builder:** Much of it, and Unilingua owes it a lot. Two differences. First, Unilingua also accepts a spelled-out style that reads like instructions. Second, a Unilingua program can become JavaScript, TypeScript, Java, Rust, C or C++ as well as Python, and it is tested to print the same thing in each.
 
 ## 2. "What does writing it feel like?"
 
 **Builder:** Like writing instructions for a patient person.
 
-```babel
+```unilingua
 scores = [95, 82, 40]
 total = 0
 for each s in scores
@@ -34,7 +34,7 @@ print "Average: " + total / LENGTH OF scores
 
 **Newcomer:** How does it feel next to Java?
 
-**Builder:** In Java you first build the room you're going to stand in: a class, then `main`, then types on everything. In Babel you're already standing in it. Next to C, you never ask who frees a list or how long it is. Next to Rust, you never argue about who owns a value; Babel handles that when it translates. The cost is that you also give up the control those languages offer. Babel doesn't let you choose a 32-bit integer or decide when memory is released.
+**Builder:** In Java you first build the room you're going to stand in: a class, then `main`, then types on everything. In Unilingua you're already standing in it. Next to C, you never ask who frees a list or how long it is. Next to Rust, you never argue about who owns a value; Unilingua handles that when it translates. The cost is that you also give up the control those languages offer. Unilingua doesn't let you choose a 32-bit integer or decide when memory is released.
 
 **Newcomer:** And next to JavaScript?
 
@@ -50,11 +50,11 @@ print "Average: " + total / LENGTH OF scores
 
 **Newcomer:** But I saw `END FUNCTION` in some examples.
 
-**Builder:** That is the explicit style, and it still works. Indentation is the friendly way. Behind the scenes Babel adds the `END` lines for you, so there is only one real grammar.
+**Builder:** That is the explicit style, and it still works. Indentation is the friendly way. Behind the scenes Unilingua adds the `END` lines for you, so there is only one real grammar.
 
 ### Two ways to say one thing
 
-```babel
+```unilingua
 x = 5                 SET x TO 5
 x += 1                ADD 1 TO x
 greet("Ada")          CALL greet WITH "Ada"
@@ -92,7 +92,7 @@ repeat 3 times        (a counted loop you don't have to name)
 
 **Newcomer:** Rust needs types. Where do they come from?
 
-**Builder:** Babel reads the whole program first. If you call `grade(95)`, then `score` is a whole number. If you append text to an empty list, it is a list of text. You may write `score: int` where it helps a reader.
+**Builder:** Unilingua reads the whole program first. If you call `grade(95)`, then `score` is a whole number. If you append text to an empty list, it is a list of text. You may write `score: int` where it helps a reader.
 
 **Newcomer:** What if it can't tell?
 
@@ -104,7 +104,7 @@ repeat 3 times        (a counted loop you don't have to name)
 
 1. **Tidy.** Friendly forms become core statements.
 2. **Understand.** Each formula becomes a tree, so `2 + 3 * 4` has one meaning.
-3. **Infer.** Babel works out what every name holds.
+3. **Infer.** Unilingua works out what every name holds.
 4. **Run or translate.** The interpreter walks the tree, or a translator writes code in another language from the same tree.
 
 **Newcomer:** Who is right when they disagree?
@@ -113,7 +113,7 @@ repeat 3 times        (a counted loop you don't have to name)
 
 ## 5. "Are lists copied when I pass them around?"
 
-```babel
+```unilingua
 a = [1, 2]
 b = a
 append 3 to b
@@ -133,7 +133,7 @@ print a = b      COMMENT true
 
 ## 6. "What happens at the edges?"
 
-This is the part most language tours skip. Babel has one **error contract**:
+This is the part most language tours skip. Unilingua has one **error contract**:
 the same mistake stops the program on every target. The message wording may
 differ; silently printing a wrong value may not happen.
 
@@ -273,7 +273,7 @@ uses RAII and shared pointers.
 
 ## 7. "When should I not use it?"
 
-**Builder:** When you need libraries, files, networks, threads, or fine control of speed and memory. Babel has none of those yet. It is for learning, for working out an algorithm, and for carrying that algorithm into another language as a readable first draft.
+**Builder:** When you need libraries, files, networks, threads, or fine control of speed and memory. Unilingua has none of those yet. It is for learning, for working out an algorithm, and for carrying that algorithm into another language as a readable first draft.
 
 ## 8. "What is still unsettled?"
 
@@ -290,4 +290,4 @@ uses RAII and shared pointers.
 
 ---
 
-*Further reading: [Why Babel](WHY_BABEL.md) · [How Babel works](HOW_BABEL_WORKS.md) · [Language reference](BABEL_LANGUAGE.md) · [Research report status](RESEARCH_REPORT_STATUS.md)*
+*Further reading: [Why Unilingua](WHY_UNILINGUA.md) · [How Unilingua works](HOW_UNILINGUA_WORKS.md) · [Language reference](UNILINGUA_LANGUAGE.md) · [Research report status](RESEARCH_REPORT_STATUS.md)*

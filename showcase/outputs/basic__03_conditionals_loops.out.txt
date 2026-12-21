@@ -1,4 +1,4 @@
-script: showcase\basic\03_conditionals_loops.bbl
+script: showcase\basic\03_conditionals_loops.uni
 returncode: 0
 
 --- STDOUT ---

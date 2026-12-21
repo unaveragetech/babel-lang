@@ -18,20 +18,20 @@ from flask import Flask, jsonify, request, send_from_directory
 
 STATIC_DIR = Path(__file__).resolve().parent
 PROJECT_DIR = STATIC_DIR.parent
-INTERPRETER = PROJECT_DIR / "babel_interpreter.py"
+INTERPRETER = PROJECT_DIR / "unilingua_interpreter.py"
 DOCS_DIR = PROJECT_DIR / "docs"
 # Run artifacts live in the project when running from a checkout. From an
 # installed wheel PROJECT_DIR is site-packages (often read-only), so fall
-# back to ./artifacts under the current directory. BABEL_IDE_ARTIFACTS wins.
+# back to ./artifacts under the current directory. UNILINGUA_IDE_ARTIFACTS wins.
 IDE_RUN_OUTPUTS_DIR = Path(
-    os.environ.get("BABEL_IDE_ARTIFACTS")
+    (os.environ.get("UNILINGUA_IDE_ARTIFACTS") or os.environ.get("BABEL_IDE_ARTIFACTS"))
     or (PROJECT_DIR / "artifacts" / "ide_runs" if (PROJECT_DIR / "docs").is_dir()
         else Path.cwd() / "artifacts" / "ide_runs")
 )
 
 app = Flask(__name__, static_folder=str(STATIC_DIR))
 
-# This server executes Babel programs, so it must only ever answer its own
+# This server executes Unilingua programs, so it must only ever answer its own
 # page. The IDE frontend is served from this same origin and needs no CORS;
 # wildcard CORS previously let any website the user visited POST programs to
 # /run_interpreter and have them executed locally. Reject non-local Host
@@ -43,7 +43,7 @@ _LOCAL_HOSTNAMES = {"localhost", "127.0.0.1", "::1"}
 def _reject_cross_origin():
     hostname = urllib.parse.urlsplit(f"//{request.host}").hostname
     if hostname not in _LOCAL_HOSTNAMES:
-        return jsonify({"status": "error", "message": "The Babel IDE only answers on localhost."}), 403
+        return jsonify({"status": "error", "message": "The Unilingua IDE only answers on localhost."}), 403
     origin = request.headers.get("Origin")
     if origin:
         # Exact same-origin: scheme, host and port must all match the
@@ -58,14 +58,14 @@ def _reject_cross_origin():
             and (parsed.port or default_port) == (host.port or default_port)
         )
         if not same:
-            return jsonify({"status": "error", "message": "Cross-origin requests to the Babel IDE are refused."}), 403
+            return jsonify({"status": "error", "message": "Cross-origin requests to the Unilingua IDE are refused."}), 403
     return None
 
 
 def _interpreter_env() -> dict:
     """Environment for interpreter subprocesses: IMPORT restricted to the
-    interpreter's safe-module allowlist (see BABEL_RESTRICT_IMPORTS)."""
-    return {**os.environ, "BABEL_RESTRICT_IMPORTS": "1"}
+    interpreter's safe-module allowlist (see UNILINGUA_RESTRICT_IMPORTS)."""
+    return {**os.environ, "UNILINGUA_RESTRICT_IMPORTS": "1"}
 
 ALLOWED_LANGS = {"python", "java", "js", "ts", "rust", "c", "cpp"}
 
@@ -99,13 +99,13 @@ CONVERSION_HINTS = {
         "cpp": "`DEFINE fn(...)` → C++ function",
     },
     "IF": {
-        "python": "Babel IF/ELSE IF/ELSE lowered to Python if/elif/else",
-        "js": "Babel IF/ELSE IF/ELSE lowered to JS if/else if/else",
-        "ts": "Babel IF/ELSE IF/ELSE lowered to TS if/else if/else",
-        "java": "Babel IF/ELSE IF/ELSE lowered to Java if/else if/else",
-        "rust": "Babel IF/ELSE IF/ELSE lowered to Rust if/else if/else",
-        "c": "Babel IF/ELSE IF/ELSE lowered to C if/else if/else",
-        "cpp": "Babel IF/ELSE IF/ELSE lowered to C++ if/else if/else",
+        "python": "Unilingua IF/ELSE IF/ELSE lowered to Python if/elif/else",
+        "js": "Unilingua IF/ELSE IF/ELSE lowered to JS if/else if/else",
+        "ts": "Unilingua IF/ELSE IF/ELSE lowered to TS if/else if/else",
+        "java": "Unilingua IF/ELSE IF/ELSE lowered to Java if/else if/else",
+        "rust": "Unilingua IF/ELSE IF/ELSE lowered to Rust if/else if/else",
+        "c": "Unilingua IF/ELSE IF/ELSE lowered to C if/else if/else",
+        "cpp": "Unilingua IF/ELSE IF/ELSE lowered to C++ if/else if/else",
     },
     "FOR": {
         "python": "`FOR ... IN RANGE` → Python `for` with generated range expression",
@@ -137,17 +137,17 @@ CONVERSION_HINTS = {
 }
 
 DOC_HINT_LINKS = {
-    "types": "BABEL_TYPE_SYSTEM.md",
-    "language": "BABEL_LANGUAGE.md",
-    "guide": "BABEL_USER_GUIDE.md",
+    "types": "UNILINGUA_TYPE_SYSTEM.md",
+    "language": "UNILINGUA_LANGUAGE.md",
+    "guide": "UNILINGUA_USER_GUIDE.md",
     "matrix": "LANGUAGE_SUPPORT_MATRIX.md",
-    "cheatsheet": "OLLAMA_BABEL_CHEAT_SHEET.md",
+    "cheatsheet": "OLLAMA_UNILINGUA_CHEAT_SHEET.md",
 }
 
-DEFAULT_OLLAMA_BASE_URL = os.environ.get("BABEL_OLLAMA_URL", "http://127.0.0.1:11434").strip()
-DEFAULT_OLLAMA_CHAT_MODEL = os.environ.get("BABEL_OLLAMA_CHAT_MODEL", "llama3.1").strip()
-DEFAULT_OLLAMA_EMBED_MODEL = os.environ.get("BABEL_OLLAMA_EMBED_MODEL", "nomic-embed-text").strip()
-DEFAULT_OLLAMA_TIMEOUT_SECONDS = int(os.environ.get("BABEL_OLLAMA_TIMEOUT_SECONDS", "120"))
+DEFAULT_OLLAMA_BASE_URL = os.environ.get("UNILINGUA_OLLAMA_URL", "http://127.0.0.1:11434").strip()
+DEFAULT_OLLAMA_CHAT_MODEL = os.environ.get("UNILINGUA_OLLAMA_CHAT_MODEL", "llama3.1").strip()
+DEFAULT_OLLAMA_EMBED_MODEL = os.environ.get("UNILINGUA_OLLAMA_EMBED_MODEL", "nomic-embed-text").strip()
+DEFAULT_OLLAMA_TIMEOUT_SECONDS = int(os.environ.get("UNILINGUA_OLLAMA_TIMEOUT_SECONDS", "120"))
 
 _DOC_CACHE: dict[str, object] = {
     "stamp": None,
@@ -170,10 +170,10 @@ def _safe_timeout_seconds(raw_value: str | None, fallback: int = DEFAULT_OLLAMA_
 
 
 def _current_ollama_config() -> tuple[str, str, str, bool]:
-    base_url = (os.environ.get("BABEL_OLLAMA_URL") or DEFAULT_OLLAMA_BASE_URL or "http://127.0.0.1:11434").strip()
-    raw_chat = os.environ.get("BABEL_OLLAMA_CHAT_MODEL")
+    base_url = (os.environ.get("UNILINGUA_OLLAMA_URL") or DEFAULT_OLLAMA_BASE_URL or "http://127.0.0.1:11434").strip()
+    raw_chat = os.environ.get("UNILINGUA_OLLAMA_CHAT_MODEL")
     chat_model = _normalize_model_name(raw_chat if raw_chat is not None else DEFAULT_OLLAMA_CHAT_MODEL)
-    embed_model = _normalize_model_name(os.environ.get("BABEL_OLLAMA_EMBED_MODEL") or DEFAULT_OLLAMA_EMBED_MODEL)
+    embed_model = _normalize_model_name(os.environ.get("UNILINGUA_OLLAMA_EMBED_MODEL") or DEFAULT_OLLAMA_EMBED_MODEL)
     chat_explicit = raw_chat is not None and raw_chat.strip() != ""
     if not chat_model:
         chat_model = "llama3.1"
@@ -210,10 +210,10 @@ def _make_ide_run_artifact_paths(lang: str) -> dict[str, Path]:
     IDE_RUN_OUTPUTS_DIR.mkdir(parents=True, exist_ok=True)
     timestamp = datetime.now().strftime("%Y%m%d_%H%M%S_%f")[:-3]
     run_id = uuid.uuid4().hex[:8]
-    base = f"babel_ide_{timestamp}_{lang}_{run_id}"
+    base = f"unilingua_ide_{timestamp}_{lang}_{run_id}"
     ext = output_extension(lang)
     return {
-        "source": IDE_RUN_OUTPUTS_DIR / f"{base}.bbl",
+        "source": IDE_RUN_OUTPUTS_DIR / f"{base}.uni",
         "compiled": IDE_RUN_OUTPUTS_DIR / f"{base}.{ext}",
         "runtime": IDE_RUN_OUTPUTS_DIR / f"{base}.runtime.log",
         "diagnostics": IDE_RUN_OUTPUTS_DIR / f"{base}.diagnostics.log",
@@ -276,7 +276,7 @@ def _build_sequence_text(
 
     steps: list[str] = []
     steps.append("1) Source intake")
-    steps.append(f"   - Received {len(source_lines)} non-empty Babel line(s).")
+    steps.append(f"   - Received {len(source_lines)} non-empty Unilingua line(s).")
 
     steps.append("2) Parse + validation")
     if diagnostics:
@@ -286,7 +286,7 @@ def _build_sequence_text(
     else:
         steps.append("   - No strict diagnostics detected.")
 
-    steps.append("3) Babel → target conversion")
+    steps.append("3) Unilingua → target conversion")
     steps.append(f"   - Selected target: {lang_label}")
     if used_constructs:
         for construct in used_constructs:
@@ -581,7 +581,7 @@ def _derive_type_hints(bbl_text: str, diagnostics: list[str], lang: str) -> list
 
     if "unknown statement" in diag_text:
         hints.append(
-            "Unknown statement likely means Babel keyword mismatch. Check keyword forms in "
+            "Unknown statement likely means Unilingua keyword mismatch. Check keyword forms in "
             f"{DOC_HINT_LINKS['language']} (SET, DEFINE, IF, FOR, CLASS, CALL, MEM_*)."
         )
     if "undefined" in diag_text or "not defined" in diag_text:
@@ -603,7 +603,7 @@ def _derive_type_hints(bbl_text: str, diagnostics: list[str], lang: str) -> list
     upper = bbl_text.upper()
     if "MEM_" in upper and lang in {"c", "cpp", "rust", "java", "ts", "js", "python"}:
         hints.append(
-            "For MEM_* workflows, keep indices in bounds and validate with MEM_LEN before MEM_GET/MEM_SET (see BABEL_LANGUAGE.md)."
+            "For MEM_* workflows, keep indices in bounds and validate with MEM_LEN before MEM_GET/MEM_SET (see UNILINGUA_LANGUAGE.md)."
         )
     if "CLASS " in upper and "DEFINE INIT" not in upper:
         hints.append("Class tip: define an init method for predictable object state across targets.")
@@ -625,16 +625,16 @@ def _call_ollama_chat(question: str, code: str, context_chunks: list[dict[str, s
         ]
     )
     prompt = (
-        "You are Babel IDE Tutor. Answer using repository docs context first. "
+        "You are Unilingua IDE Tutor. Answer using repository docs context first. "
         "Be practical and short. If uncertain, say so and reference likely docs.\n"
         "Rules:\n"
         "1) If code is provided and user asks to explain it, explain only constructs present in that code.\n"
         "2) Prefer line-by-line explanation for short snippets.\n"
         "3) Do not use LaTeX/math notation; use plain text comparisons like '91 >= 90 is true'.\n"
         "4) Do not mention unrelated features (e.g., loops) unless they are present.\n"
-        "5) Keep terminology aligned with Babel keywords exactly as written (IF, ELSE IF, END IF, etc.).\n\n"
+        "5) Keep terminology aligned with Unilingua keywords exactly as written (IF, ELSE IF, END IF, etc.).\n\n"
         f"Question:\n{question}\n\n"
-        f"Current Babel code (may be empty):\n{code or '(none)'}\n\n"
+        f"Current Unilingua code (may be empty):\n{code or '(none)'}\n\n"
         f"Docs context:\n{context_text}"
     )
     payload = {
@@ -642,16 +642,16 @@ def _call_ollama_chat(question: str, code: str, context_chunks: list[dict[str, s
         "prompt": prompt,
         "stream": False,
     }
-    ollama_timeout = _safe_timeout_seconds(os.environ.get("BABEL_OLLAMA_TIMEOUT_SECONDS"))
+    ollama_timeout = _safe_timeout_seconds(os.environ.get("UNILINGUA_OLLAMA_TIMEOUT_SECONDS"))
     data = _request_json(f"{base_url.rstrip('/')}/api/generate", payload, timeout_seconds=ollama_timeout)
     response = str(data.get("response") or "").strip()
     return response, chosen_model, base_url, model_warning
 
 
-def _extract_babel_code_from_text(text: str) -> str:
+def _extract_unilingua_code_from_text(text: str) -> str:
     if not text:
         return ""
-    fenced = re.findall(r"```(?:babel)?\s*(.*?)```", text, flags=re.IGNORECASE | re.DOTALL)
+    fenced = re.findall(r"```(?:unilingua)?\s*(.*?)```", text, flags=re.IGNORECASE | re.DOTALL)
     if fenced:
         best = max(fenced, key=len).strip()
         return best
@@ -673,7 +673,7 @@ def _local_code_help(question: str, code: str) -> list[str]:
         tips.append("Very large negative jumps produce incorrect values and make the logic no longer Fibonacci.")
 
     if "I DONT UNDERSTAND" in upper or "DON'T UNDERSTAND" in upper:
-        tips.append("Babel syntax reads like English: define with `DEFINE ... END FUNCTION`, then invoke with `CALL ...`.")
+        tips.append("Unilingua syntax reads like English: define with `DEFINE ... END FUNCTION`, then invoke with `CALL ...`.")
 
     if not tips:
         tips.append("Start with a small typed function, run `check --strict`, then iterate from the first diagnostic.")
@@ -686,7 +686,7 @@ def _humanize_ollama_error(error_text: str) -> str:
     if "model" in lower and "not found" in lower:
         return (
             "Ollama reported the selected model as not found. "
-            "Verify `BABEL_OLLAMA_CHAT_MODEL` exactly matches an installed model name."
+            "Verify `UNILINGUA_OLLAMA_CHAT_MODEL` exactly matches an installed model name."
         )
     if "404" in lower:
         return (
@@ -694,7 +694,7 @@ def _humanize_ollama_error(error_text: str) -> str:
             "not necessarily a missing model. Verify base URL and Ollama API compatibility."
         )
     if "connection refused" in lower or "failed to establish" in lower:
-        return "Could not connect to Ollama. Ensure the Ollama service is running and reachable at BABEL_OLLAMA_URL."
+        return "Could not connect to Ollama. Ensure the Ollama service is running and reachable at UNILINGUA_OLLAMA_URL."
     return f"Ollama error: {text}"
 
 
@@ -715,9 +715,9 @@ def _recheck_answer_against_docs(
         ]
     )
     prompt = (
-        "You are a strict Babel documentation verifier. "
+        "You are a strict Unilingua documentation verifier. "
         "Compare the draft answer against docs context and fix any mismatch. "
-        "Keep final answer concise and Babel-syntax-correct when code is shown.\n"
+        "Keep final answer concise and Unilingua-syntax-correct when code is shown.\n"
         "Additional constraints:\n"
         "- Keep explanation aligned to provided code only.\n"
         "- Do not introduce unrelated constructs.\n"
@@ -738,7 +738,7 @@ def _recheck_answer_against_docs(
         "format": "json",
     }
     base_url, _, _, _ = _current_ollama_config()
-    ollama_timeout = _safe_timeout_seconds(os.environ.get("BABEL_OLLAMA_TIMEOUT_SECONDS"))
+    ollama_timeout = _safe_timeout_seconds(os.environ.get("UNILINGUA_OLLAMA_TIMEOUT_SECONDS"))
     data = _request_json(f"{base_url.rstrip('/')}/api/generate", payload, timeout_seconds=ollama_timeout)
     raw = str(data.get("response") or "").strip()
     if not raw:
@@ -784,8 +784,8 @@ def _fallback_answer(question: str, code: str, context_chunks: list[dict[str, st
 
     if code.strip() and "FIBONACCI" in (question + "\n" + code).upper():
         lines.append("")
-        lines.append("Canonical Babel Fibonacci example:")
-        lines.append("```babel")
+        lines.append("Canonical Unilingua Fibonacci example:")
+        lines.append("```unilingua")
         lines.append("DEFINE fibonacci(n: int) -> int")
         lines.append("    IF n <= 1")
         lines.append("        RETURN n")
@@ -857,7 +857,7 @@ def run_interpreter():
 
     with tempfile.TemporaryDirectory() as tmp:
         tmp_path = Path(tmp)
-        source = tmp_path / "program.bbl"
+        source = tmp_path / "program.uni"
         source.write_text(bbl_text, encoding="utf-8")
         artifact_paths["source"].write_text(bbl_text, encoding="utf-8")
 
@@ -1015,13 +1015,13 @@ def run_interpreter():
         )
 
 
-@app.route("/ask_babel", methods=["POST"])
-def ask_babel():
+@app.route("/ask_unilingua", methods=["POST"])
+def ask_unilingua():
     data = request.get_json(force=True, silent=True) or {}
     question = str(data.get("question") or "").strip()
     code = str(data.get("code") or "").strip()
     if not code:
-        code = _extract_babel_code_from_text(question)
+        code = _extract_unilingua_code_from_text(question)
     if not question:
         return jsonify({"status": "error", "message": "Question is required."}), 400
 
@@ -1084,5 +1084,5 @@ def serve_static(path):
 
 
 if __name__ == "__main__":
-    debug_enabled = os.environ.get("BABEL_IDE_DEBUG", "").strip().lower() in {"1", "true", "yes", "on"}
+    debug_enabled = os.environ.get("UNILINGUA_IDE_DEBUG", "").strip().lower() in {"1", "true", "yes", "on"}
     app.run(host="127.0.0.1", port=int(os.environ.get("PORT", "5000")), debug=debug_enabled)

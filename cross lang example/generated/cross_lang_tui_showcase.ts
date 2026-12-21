@@ -1,6 +1,6 @@
 'use strict';
 
-function _babel_range(start, end, step = 1) {
+function _unilingua_range(start, end, step = 1) {
     const values = [];
     if (step === 0) { throw new Error('RANGE step cannot be 0'); }
     if (step > 0) {
@@ -13,7 +13,7 @@ function _babel_range(start, end, step = 1) {
 
 function print_header(): void {
     console.log("============================================");
-    console.log("      BABEL CROSS-LANG TERMINAL SHOWCASE    ");
+    console.log("      UNILINGUA CROSS-LANG TERMINAL SHOWCASE    ");
     console.log("============================================");
 }
 
@@ -37,7 +37,7 @@ function show_menu(page: number): void {
     else {
         console.log("1) Exit summary");
         console.log("2) Output complete");
-        console.log("3) Thank you for testing Babel");
+        console.log("3) Thank you for testing Unilingua");
     }
 }
 
@@ -94,7 +94,7 @@ function run_prime_panel(limit: number): void {
     console.log("");
     console.log("[Prime Scanner Panel]");
     console.log("scan limit=" + limit);
-    for (const p of _babel_range(1, limit, 1)) {
+    for (const p of _unilingua_range(1, limit, 1)) {
         if (p == 9) {
             continue;
         }
@@ -120,8 +120,8 @@ function run_footer(): void {
     console.log("- Types: int, array[int], void");
 }
 
-/* Cross-language Babel TUI showcase */
-// This script is designed to be cross-target friendly and showcase core Babel features.
+/* Cross-language Unilingua TUI showcase */
+// This script is designed to be cross-target friendly and showcase core Unilingua features.
 print_header();
 let page: number = 1;
 while (page <= 3) {

@@ -46,7 +46,7 @@ def run_c(tmp_path, name, source):
     prog.write_text(source, encoding="utf-8")
     start = time.monotonic()
     proc = subprocess.run(
-        [sys.executable, str(ROOT_DIR / "babel_interpreter.py"), str(prog), "c"],
+        [sys.executable, str(ROOT_DIR / "unilingua_interpreter.py"), str(prog), "c"],
         capture_output=True, text=True, timeout=120, cwd=tmp_path,
     )
     elapsed = time.monotonic() - start
@@ -59,7 +59,7 @@ def run_c(tmp_path, name, source):
 def test_c_allocation_scaling(tmp_path):
     # 60k list allocations: quadratic tracking took seconds of runtime
     # alone at this size; O(1) tracking finishes compile+run in ~1s.
-    out, elapsed = run_c(tmp_path, "alloc.bbl", ALLOC_PROGRAM.format(count=60000))
+    out, elapsed = run_c(tmp_path, "alloc.uni", ALLOC_PROGRAM.format(count=60000))
     assert "480000" in out
     assert elapsed < 10, f"C allocation program took {elapsed:.1f}s (quadratic arena?)"
 
@@ -67,7 +67,7 @@ def test_c_allocation_scaling(tmp_path):
 @pytest.mark.skipif(not (shutil.which("gcc") or shutil.which("clang")),
                     reason="no C compiler")
 def test_c_framebuffer_workload(tmp_path):
-    out, elapsed = run_c(tmp_path, "frames.bbl", FRAME_PROGRAM)
+    out, elapsed = run_c(tmp_path, "frames.uni", FRAME_PROGRAM)
     assert elapsed < 10, f"C framebuffer workload took {elapsed:.1f}s"
 
 
@@ -92,6 +92,6 @@ def test_c_string_frame_workload(tmp_path):
     # Round 3 expert: C ray tracing 6.7s vs C++ 0.575s. Root cause was
     # quadratic string concatenation (copy the whole frame per pixel);
     # copy-on-write growth keeps it linear. Generous bound.
-    out, elapsed = run_c(tmp_path, "stringframe.bbl", STRING_FRAME_PROGRAM)
+    out, elapsed = run_c(tmp_path, "stringframe.uni", STRING_FRAME_PROGRAM)
     assert "3120" in out
     assert elapsed < 10, f"C string-frame workload took {elapsed:.1f}s (quadratic concat?)"

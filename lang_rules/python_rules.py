@@ -3,8 +3,8 @@ import re
 
 class PythonRules:
     """
-    Robust Python rules for Babel: recursively output valid, indented Python code from a block tree.
-    Handles all block types, edge cases, and Babel constructs.
+    Robust Python rules for Unilingua: recursively output valid, indented Python code from a block tree.
+    Handles all block types, edge cases, and Unilingua constructs.
     """
     def __init__(self, style=None):
         self.errors = []
@@ -15,7 +15,7 @@ class PythonRules:
         self.errors = []
         self.lines_info = []
 
-    # --- Babel to Python transformation methods ---
+    # --- Unilingua to Python transformation methods ---
 
     def transform_function_def(self, name: str, args: str, return_type: Optional[str] = None) -> str:
         # Add type hints if present
@@ -63,7 +63,7 @@ class PythonRules:
     def transform_print(self, expr: str) -> str:
         # First transform any CALL statements in the expression
         expr = self.transform_expression(expr)
-        # Replace Babel's + (concat) with Python's , (multiple args)
+        # Replace Unilingua's + (concat) with Python's , (multiple args)
         expr = expr.replace(" + ", ", ")
         return f"print({expr})"
 

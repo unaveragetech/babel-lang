@@ -1,6 +1,6 @@
 # Research report: what has been fixed
 
-Your final research report (BabelSQL, FastDB, the graphics and ray-tracing experiments) listed defects found while stress-testing the compiler. Every one that could be reproduced now has a permanent test in `tests/conformance/` that all seven routes must pass.
+Your final research report (UnilinguaSQL, FastDB, the graphics and ray-tracing experiments) listed defects found while stress-testing the compiler. Every one that could be reproduced now has a permanent test in `tests/conformance/` that all seven routes must pass.
 
 | Report item | Priority | Status | Test |
 |---|---|---|---|
@@ -12,15 +12,15 @@ Your final research report (BabelSQL, FastDB, the graphics and ray-tracing exper
 | Rust turning `for i in 1 to n` into a giant list | P1 | Fixed. Counted loops are lazy. | `57_big_range` |
 | `end` as a variable name; `LENGTH OF` in the middle of an expression | P1 | Fixed. | `53_end_and_length_names` |
 | Integer widths: compiled targets wrapped at 32 bits | (design) | Whole numbers are signed 64-bit (JS/TS exact to 2^53 − 1, loudly refusing beyond). | `57_big_range` |
-| Toolchain availability | P1 | `python setup_babel.py` fetches everything and `--check` reports it. | n/a |
+| Toolchain availability | P1 | `python setup_unilingua.py` fetches everything and `--check` reports it. | n/a |
 
 ## Closed since the first pass
 
 | Item | How |
 |---|---|
-| Build and run timeouts | `BABEL_BUILD_TIMEOUT` (default 180 s) and `BABEL_RUN_TIMEOUT` (default 60 s) |
+| Build and run timeouts | `UNILINGUA_BUILD_TIMEOUT` (default 180 s) and `UNILINGUA_RUN_TIMEOUT` (default 60 s) |
 | TypeScript type check | the `ts` route compiles with `tsc --strict`, so a type error fails the run |
-| Sanitizers | `BABEL_SANITIZE=1` (address and undefined-behaviour checks on Linux/macOS; undefined-behaviour traps on Windows) |
+| Sanitizers | `UNILINGUA_SANITIZE=1` (address and undefined-behaviour checks on Linux/macOS; undefined-behaviour traps on Windows) |
 | Randomized differential testing | `python tools/fuzz.py --seed N` |
 | CI | `.github/workflows/ci.yml` runs tests, conformance, fuzzing and the sanitizer build on every push |
 | Numbers past 64 bits | the interpreter now stops with an error instead of carrying on |
@@ -34,4 +34,4 @@ Your final research report (BabelSQL, FastDB, the graphics and ray-tracing exper
 
 - JavaScript/TypeScript whole numbers stop at ±(2^53 − 1) with a loud error; full 64-bit would need BigInt.
 - The C arena is freed at exit, not a garbage collector.
-- The BabelSQL durability and query-breadth roadmap is application work outside this compiler repo.
+- The UnilinguaSQL durability and query-breadth roadmap is application work outside this compiler repo.

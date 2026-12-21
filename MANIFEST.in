@@ -1,5 +1,5 @@
-include LICENSE README.md requirements-dev.txt requirements-ide.txt
-include setup_babel.py setup_babel.bat start_babel_ide.bat benchmark_runtime.py
+include LICENSE README.md CHANGELOG.md requirements-dev.txt requirements-ide.txt
+include setup_unilingua.py setup_unilingua.bat start_unilingua_ide.bat benchmark_runtime.py
 graft docs
 graft examples
 graft showcase

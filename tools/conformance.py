@@ -1,4 +1,4 @@
-"""Babel conformance tool.
+"""Unilingua conformance tool.
 
 Runs every program in tests/conformance/ through the reference interpreter and
 through every compile target, then reports exactly where each target differs.
@@ -32,7 +32,7 @@ import concurrent.futures as futures
 import dataclasses
 import json
 import re
-import subprocess  # nosec B404 - runs the local Babel CLI on repo test programs
+import subprocess  # nosec B404 - runs the local Unilingua CLI on repo test programs
 import sys
 import tempfile
 from pathlib import Path
@@ -41,7 +41,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 CASE_DIR = ROOT / "tests" / "conformance"
-INTERPRETER = ROOT / "babel_interpreter.py"
+INTERPRETER = ROOT / "unilingua_interpreter.py"
 ALL_TARGETS = ["python", "js", "ts", "java", "rust", "c", "cpp"]
 TIMEOUT = 90
 
@@ -136,14 +136,14 @@ def reference(path: Path) -> tuple[str | None, str]:
 # ---------------------------------------------------------------------------
 
 def coverage(paths: list[Path]) -> int:
-    import babel_interpreter as bi
-    from babel_expr import ExprError, parse_expression, walk
+    import unilingua_interpreter as bi
+    from unilingua_expr import ExprError, parse_expression, walk
 
     statement_kinds = sorted(
         cls.__name__ for cls in vars(bi).values()
         if isinstance(cls, type) and issubclass(cls, bi.Statement) and cls is not bi.Statement
     )
-    expression_kinds = sorted(__import__("babel_expr")._NODE_KINDS)
+    expression_kinds = sorted(__import__("unilingua_expr")._NODE_KINDS)
     seen_stmt: dict[str, set[str]] = {}
     seen_expr: dict[str, set[str]] = {}
 
@@ -171,7 +171,7 @@ def coverage(paths: list[Path]) -> int:
                     visit(getattr(stmt, inner), case)
 
     for path in paths:
-        program = bi.BabelParser(path.read_text(encoding="utf-8")).parse()
+        program = bi.UnilinguaParser(path.read_text(encoding="utf-8")).parse()
         visit(program.body, path.stem)
 
     missing = 0
@@ -223,7 +223,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--report", default="")
     parser.add_argument("--allow-skip", action="store_true",
                         help="tolerate targets whose toolchain is missing (default: incomplete = failure)")
-    parser.add_argument("--dir", default="", help="run the .bbl programs in this folder instead")
+    parser.add_argument("--dir", default="", help="run the .uni (or legacy .bbl) programs in this folder instead")
     args = parser.parse_args(argv)
 
     if args.jobs < 1:
@@ -241,7 +241,7 @@ def main(argv: list[str] | None = None) -> int:
     if not case_dir.is_dir():
         print(f"conformance: case directory not found: {case_dir}", file=sys.stderr)
         return 2
-    paths = sorted(case_dir.glob("*.bbl"))
+    paths = sorted([*case_dir.glob("*.uni"), *case_dir.glob("*.bbl")])
     if args.cases:
         wanted = [w.strip() for w in args.cases.split(",") if w.strip()]
         paths = [p for p in paths if any(w in p.stem for w in wanted)]
@@ -249,7 +249,7 @@ def main(argv: list[str] | None = None) -> int:
         print("conformance: no cases matched; refusing to report success on zero checks", file=sys.stderr)
         return 2
     if args.coverage:
-        return coverage(sorted(CASE_DIR.glob("*.bbl")))
+        return coverage(sorted([*CASE_DIR.glob("*.uni"), *CASE_DIR.glob("*.bbl")]))
 
     with futures.ThreadPoolExecutor(args.jobs) as pool:
         refs = dict(zip([p.stem for p in paths], pool.map(reference, paths)))
@@ -303,7 +303,7 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.report:
         out = Path(args.report)
-        lines = ["# Babel conformance gaps", "", f"{len(paths)} cases x {len(targets)} targets.", ""]
+        lines = ["# Unilingua conformance gaps", "", f"{len(paths)} cases x {len(targets)} targets.", ""]
         lines.append("| case | " + " | ".join(targets) + " |")
         lines.append("|---|" + "---|" * len(targets))
         for case, row in by_case.items():

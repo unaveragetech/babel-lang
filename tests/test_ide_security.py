@@ -8,7 +8,7 @@ import pytest
 ROOT_DIR = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT_DIR))
 
-from babel_interpreter import BabelError, BabelInterpreter
+from unilingua_interpreter import UnilinguaError, UnilinguaInterpreter
 from ide.backend_server import app
 
 
@@ -98,20 +98,20 @@ def test_ide_allows_import_math(client):
 
 
 def test_restricted_imports_env(monkeypatch):
-    monkeypatch.setenv("BABEL_RESTRICT_IMPORTS", "1")
-    interp = BabelInterpreter()
+    monkeypatch.setenv("UNILINGUA_RESTRICT_IMPORTS", "1")
+    interp = UnilinguaInterpreter()
     diagnostics = interp.check("IMPORT os\nPRINT 1", strict=True)
     assert any("IMPORT os is not available" in d for d in diagnostics)
-    with pytest.raises(BabelError):
+    with pytest.raises(UnilinguaError):
         interp.run("IMPORT subprocess\nPRINT 1")
-    with pytest.raises(BabelError):
+    with pytest.raises(UnilinguaError):
         interp.compile("IMPORT os\nPRINT 1")
-    with pytest.raises(BabelError):
-        interp.run('IMPORT BABEL "./modules/tools.bbl" AS tools\nPRINT 1')
+    with pytest.raises(UnilinguaError):
+        interp.run('IMPORT UNILINGUA "./modules/tools.uni" AS tools\nPRINT 1')
     assert interp.run("IMPORT math\nPRINT math.sqrt(81)") == ["9"]
 
 
 def test_unrestricted_imports_still_work(monkeypatch):
-    monkeypatch.delenv("BABEL_RESTRICT_IMPORTS", raising=False)
-    assert BabelInterpreter().run("IMPORT math\nPRINT math.sqrt(81)") == ["9"]
-    assert BabelInterpreter().check("IMPORT os\nPRINT 1", strict=True) == []
+    monkeypatch.delenv("UNILINGUA_RESTRICT_IMPORTS", raising=False)
+    assert UnilinguaInterpreter().run("IMPORT math\nPRINT math.sqrt(81)") == ["9"]
+    assert UnilinguaInterpreter().check("IMPORT os\nPRINT 1", strict=True) == []

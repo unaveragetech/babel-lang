@@ -9,7 +9,7 @@ import pytest
 ROOT_DIR = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT_DIR))
 
-import babel_toolchain as toolchain
+import unilingua_toolchain as toolchain
 
 
 def _digest(data: bytes) -> str:
@@ -101,10 +101,10 @@ def test_install_java_uses_adoptium_checksum(monkeypatch):
 
 
 def test_toolchain_dir_override_and_fallback(tmp_path):
-    assert toolchain._default_toolchain_dir(tmp_path, {"BABEL_TOOLCHAIN_DIR": "/opt/tc"}) == Path("/opt/tc")
+    assert toolchain._default_toolchain_dir(tmp_path, {"UNILINGUA_TOOLCHAIN_DIR": "/opt/tc"}) == Path("/opt/tc")
     assert toolchain._default_toolchain_dir(tmp_path, {}) == tmp_path / "toolchain"
     assert toolchain._default_toolchain_dir(Path("/nonexistent-root-xyz"), {}) == \
-        Path.home() / ".cache" / "babel-lang" / "toolchain"
+        Path.home() / ".cache" / "unilingua" / "toolchain"
 
 
 def test_parse_shasums_rejects_conflicting_duplicates():

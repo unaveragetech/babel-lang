@@ -3,13 +3,13 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Babel IDE</title>
+    <title>Unilingua IDE</title>
     <link rel="stylesheet" href="style.css">
 </head>
 <body>
     <header class="topbar">
         <div>
-            <h1>Babel IDE</h1>
+            <h1>Unilingua IDE</h1>
             <p>Write once, inspect every step, and ship across Python, JS, TS, Java, Rust, C, and C++.</p>
         </div>
         <div class="actions">
@@ -81,7 +81,7 @@
 
         <section class="editor-column">
             <div class="panel-header">
-                <h2>Babel Source</h2>
+                <h2>Unilingua Source</h2>
                 <span id="status">Ready</span>
             </div>
             <textarea id="source-editor" spellcheck="false"></textarea>
@@ -129,11 +129,11 @@
 
             <div id="ai-tab" class="tab-panel ai-tutor">
                 <div class="panel-header">
-                    <h2>Ask Babel AI Tutor</h2>
+                    <h2>Ask Unilingua AI Tutor</h2>
                     <span>Docs-grounded help powered by Ollama + retrieval</span>
                 </div>
                 <div class="ai-controls">
-                    <textarea id="ai-question" spellcheck="false" placeholder="Ask anything about Babel (syntax, errors, features, portability, etc.)"></textarea>
+                    <textarea id="ai-question" spellcheck="false" placeholder="Ask anything about Unilingua (syntax, errors, features, portability, etc.)"></textarea>
                     <div class="ai-actions">
                         <button id="ask-ai-button" type="button">Ask Tutor</button>
                         <span id="ai-meta">Ready</span>
@@ -146,18 +146,18 @@
             <div id="sequence-tab" class="tab-panel">
                 <div class="panel-header">
                     <h2>Execution & Conversion Sequence</h2>
-                    <span>Step-by-step Babel pipeline for this run</span>
+                    <span>Step-by-step Unilingua pipeline for this run</span>
                 </div>
                 <pre id="sequence-output">Run code to see step-by-step conversion and execution details.</pre>
             </div>
 
             <div id="playground-tab" class="tab-panel playground">
                 <div class="panel-header">
-                    <h2>Babel Block Playground</h2>
+                    <h2>Unilingua Block Playground</h2>
                     <span>Drag blocks, edit values, and connect mixed-language flows in series</span>
                 </div>
                 <div class="playground-note">
-                    Tip: Use Babel blocks for executable output. Non-Babel blocks are preserved as comments when sent to the editor.
+                    Tip: Use Unilingua blocks for executable output. Non-Unilingua blocks are preserved as comments when sent to the editor.
                 </div>
                 <div class="playground-layout">
                     <aside class="playground-palette" id="playground-palette"></aside>
@@ -182,14 +182,14 @@
 
             <div id="notebook-tab" class="tab-panel notebook">
                 <div class="notebook-header">
-                    <h2>Babel Notebook</h2>
+                    <h2>Unilingua Notebook</h2>
                     <p>One place for learning tracks, language guide, and professional authoring workflow.</p>
                 </div>
 
                 <section class="notebook-cell">
                     <h3>Cell 1 · Pipeline Overview</h3>
                     <ol>
-                        <li>Write human-first Babel source in the editor.</li>
+                        <li>Write human-first Unilingua source in the editor.</li>
                         <li>Run strict checks and review diagnostics.</li>
                         <li>Inspect generated target code side-by-side.</li>
                         <li>Review execution output and sequence trace.</li>

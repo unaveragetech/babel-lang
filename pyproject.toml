@@ -3,9 +3,9 @@ requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "babel-lang"
+name = "unilingua"
 dynamic = ["version"]
-description = "Babel: an English-like programming language that runs anywhere — interpreter plus translators to Python, JavaScript, TypeScript, Java, Rust, C and C++"
+description = "Unilingua: an English-like programming language that runs anywhere — interpreter plus translators to Python, JavaScript, TypeScript, Java, Rust, C and C++"
 readme = "README.md"
 requires-python = ">=3.11"
 # SDUC-1.1 is source-available, not OSI open source; LicenseRef is the
@@ -30,33 +30,35 @@ ide = ["flask>=3"]
 dev = ["pytest>=8", "flask>=3"]
 
 [project.scripts]
-babel = "babel_cli:main"
+unilingua = "unilingua_cli:main"
+# Deprecated pre-rename alias, kept for one version.
+babel = "unilingua_cli:main"
 
 [project.urls]
-Homepage = "https://github.com/unaveragetech/babel-lang"
-Repository = "https://github.com/unaveragetech/babel-lang"
-Issues = "https://github.com/unaveragetech/babel-lang/issues"
+Homepage = "https://github.com/unaveragetech/unilingua"
+Repository = "https://github.com/unaveragetech/unilingua"
+Issues = "https://github.com/unaveragetech/unilingua/issues"
 
 [tool.setuptools.dynamic]
-version = { attr = "babel_version.__version__" }
+version = { attr = "unilingua_version.__version__" }
 
 # Flat layout, packaged as-is: top-level modules plus the lang_rules and
 # ide packages. Examples, showcase, docs and tests ship in the sdist
 # (see MANIFEST.in), not the wheel.
 [tool.setuptools]
 py-modules = [
-    "babel_cli",
-    "babel_codegen",
-    "babel_codegen_c",
-    "babel_codegen_rust",
-    "babel_expr",
-    "babel_interpreter",
-    "babel_toolchain",
-    "babel_typer",
-    "babel_version",
+    "unilingua_cli",
+    "unilingua_codegen",
+    "unilingua_codegen_c",
+    "unilingua_codegen_rust",
+    "unilingua_expr",
+    "unilingua_interpreter",
+    "unilingua_toolchain",
+    "unilingua_typer",
+    "unilingua_version",
     "start_ide",
 ]
 packages = ["ide", "lang_rules"]
 
 [tool.setuptools.package-data]
-ide = ["*.html", "*.js", "*.css", "*.bbl"]
+ide = ["*.html", "*.js", "*.css", "*.uni", "*.bbl"]

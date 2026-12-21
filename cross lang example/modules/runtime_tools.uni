@@ -1,0 +1,8 @@
+COMMENT Runtime-only support module for Unilingua demo
+DEFINE banner(name: string) -> string
+    RETURN "[runtime-tools] hello " + name
+END FUNCTION
+
+DEFINE scale(v: int, by: int) -> int
+    RETURN v * by
+END FUNCTION

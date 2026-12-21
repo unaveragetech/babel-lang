@@ -12,7 +12,7 @@ sys.path.insert(0, str(ROOT / "tools"))
 import conformance  # noqa: E402
 
 TOOLS = {"python": None, "js": "node", "ts": "tsc", "java": "javac", "rust": "rustc", "c": "gcc", "cpp": "g++"}
-CASES = sorted(conformance.CASE_DIR.glob("*.bbl"))
+CASES = sorted([*conformance.CASE_DIR.glob("*.uni"), *conformance.CASE_DIR.glob("*.bbl")])
 
 
 @pytest.mark.parametrize("target", [t for t, tool in TOOLS.items() if tool is None or shutil.which(tool)])

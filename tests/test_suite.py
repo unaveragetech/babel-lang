@@ -10,7 +10,7 @@ from lang_rules.rules_factory import RulesFactory, TargetLang
 TEST_DIR = Path(__file__).resolve().parent
 
 def run_test(lang):
-    cmd = [sys.executable, str(ROOT_DIR / "babel_interpreter.py"), str(TEST_DIR / "bbl" / "test.bbl"), lang]
+    cmd = [sys.executable, str(ROOT_DIR / "unilingua_interpreter.py"), str(TEST_DIR / "uni" / "test.uni"), lang]
     result = subprocess.run(  # nosec B603 - trusted local command vector for test execution
         cmd,
         capture_output=True,

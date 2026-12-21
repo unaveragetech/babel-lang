@@ -1,4 +1,4 @@
-# Babel IDE Features and Workflow
+# Unilingua IDE Features and Workflow
 
 This document summarizes the current IDE experience and how to use newly added capabilities effectively.
 
@@ -15,7 +15,7 @@ This document summarizes the current IDE experience and how to use newly added c
 
 ## Recommended Run Loop
 
-1. Write Babel source
+1. Write Unilingua source
 2. Run (`Run` button or `Ctrl/Cmd + Enter`)
 3. Inspect **Sequence** first for pipeline-level context
 4. Resolve issues in **Diagnostics**
@@ -35,8 +35,8 @@ The Playground supports:
 
 ### Export behavior
 
-- **Babel blocks** are exported as executable Babel source.
-- **Non-Babel blocks** are exported as `COMMENT` lines (design intent + notes preserved).
+- **Unilingua blocks** are exported as executable Unilingua source.
+- **Non-Unilingua blocks** are exported as `COMMENT` lines (design intent + notes preserved).
 
 ## Cross-Target Authoring Tips
 
@@ -58,9 +58,9 @@ The IDE server executes the programs it is sent, so it only answers
 requests from localhost and requires exact same-origin (scheme, host and
 port must match the request) when an `Origin` header is present — other
 websites, and other local servers on different ports, cannot drive it while
-it is running. Programs run with `BABEL_RESTRICT_IMPORTS=1`: `IMPORT` is
+it is running. Programs run with `UNILINGUA_RESTRICT_IMPORTS=1`: `IMPORT` is
 limited to a standard-library allowlist (math, random, statistics,
-datetime, time, json, re, itertools, collections), `IMPORT BABEL` file
+datetime, time, json, re, itertools, collections), `IMPORT UNILINGUA` file
 modules are refused, and `str.format`/`string.Formatter` are refused
 because format specs can reach private attributes. The allowlist is not a
 sandbox: allowed modules can still burn CPU, bounded by the run timeout.

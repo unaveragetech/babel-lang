@@ -1,4 +1,4 @@
-script: showcase\advanced\04_cross_target_algorithms.bbl
+script: showcase\advanced\04_cross_target_algorithms.uni
 returncode: 0
 
 --- STDOUT ---

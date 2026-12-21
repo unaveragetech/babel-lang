@@ -9,12 +9,12 @@ import pytest
 ROOT_DIR = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT_DIR))
 
-from babel_interpreter import BabelInterpreter
+from unilingua_interpreter import UnilinguaInterpreter
 from lang_rules.rules_factory import TargetLang
 
 
 def compile_to(lang, source):
-    return BabelInterpreter(lang).compile(source)
+    return UnilinguaInterpreter(lang).compile(source)
 
 
 def test_c_cpp_range_never_negates_step():
@@ -30,8 +30,8 @@ def test_cpp_bool_membership_normalizes_proxy():
     # R5-02: vector<bool> elements are proxies; deduction must see bool.
     source = "xs: array[bool] = [true, false]\nprint true in xs\nprint xs\n"
     code = compile_to(TargetLang.CPP, source)
-    assert "_babel_eq(T(e), x)" in code
-    assert "_babel_text(T((*v)[i]))" in code
+    assert "_unilingua_eq(T(e), x)" in code
+    assert "_unilingua_text(T((*v)[i]))" in code
 
 
 def test_rust_nested_class_equality_uses_identity_helpers():
@@ -46,8 +46,8 @@ def test_rust_nested_class_equality_uses_identity_helpers():
         "print [a] in [[a]]\n"
     )
     code = compile_to(TargetLang.RUST, source)
-    assert "_babel_eq_list_list_obj_P" in code
-    assert "_babel_has_list_list_obj_P" in code
+    assert "_unilingua_eq_list_list_obj_P" in code
+    assert "_unilingua_has_list_list_obj_P" in code
     assert "Rc::ptr_eq" in code
 
 
@@ -67,18 +67,18 @@ def test_c_cross_numeric_equality_uses_common_type_helper():
 
 def test_range_materializes_an_ordinary_list():
     # R5-06: RANGE as a value is a list, not a range object.
-    out = BabelInterpreter().run(
+    out = UnilinguaInterpreter().run(
         "xs = RANGE 1 TO 3\nprint xs == [1, 2, 3]\nappend 4 to xs\nprint xs\n")
     assert out == ["true", "[1, 2, 3, 4]"]
 
 
 def test_bool_is_not_a_number_in_reference():
     # R5-05: equality is false; arithmetic/ordering are errors.
-    out = BabelInterpreter().run("print true == 1\nprint 1 in [true]\n")
+    out = UnilinguaInterpreter().run("print true == 1\nprint 1 in [true]\n")
     assert out == ["false", "false"]
     for source in ("print true + 1\n", "print true < 2\n", "print true > false\n"):
         with pytest.raises(Exception):
-            BabelInterpreter().run(source)
+            UnilinguaInterpreter().run(source)
 
 
 def test_loop_variable_reassign_then_widen_is_documented_limit():
@@ -95,6 +95,6 @@ def test_loop_variable_reassign_then_widen_is_documented_limit():
         "    print row\n"
         "print xs\n"
     )
-    assert BabelInterpreter().run(source) == ["[9, 3.5]", "[[1, 2]]"]
+    assert UnilinguaInterpreter().run(source) == ["[9, 3.5]", "[[1, 2]]"]
     code = compile_to(TargetLang.JAVASCRIPT, source)
-    assert "_babel_bad" in code  # the widening append is a loud error
+    assert "_unilingua_bad" in code  # the widening append is a loud error

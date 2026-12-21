@@ -1,4 +1,0 @@
-COMMENT The smallest Babel program
-print "Hello, world"
-name = "Ada"
-print "Nice to meet you, " + name

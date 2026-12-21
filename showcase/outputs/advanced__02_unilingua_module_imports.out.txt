@@ -1,0 +1,11 @@
+script: showcase\advanced\02_unilingua_module_imports.uni
+returncode: 0
+
+--- STDOUT ---
+module=MathTools
+square(6)=36
+cube(6)=216
+sum_to_n(6)=21
+
+--- STDERR ---
+

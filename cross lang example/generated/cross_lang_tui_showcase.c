@@ -4,7 +4,7 @@
 
 typedef struct { int* data; int len; int cap; } IntList;
 
-IntList _babel_list_from_array(const int* data, int len) {
+IntList _unilingua_list_from_array(const int* data, int len) {
     IntList list;
     list.len = len;
     list.cap = len > 0 ? len : 1;
@@ -13,7 +13,7 @@ IntList _babel_list_from_array(const int* data, int len) {
     return list;
 }
 
-void _babel_list_append(IntList* list, int item) {
+void _unilingua_list_append(IntList* list, int item) {
     if (list->len >= list->cap) {
         list->cap *= 2;
         list->data = (int*)realloc(list->data, sizeof(int) * list->cap);
@@ -21,18 +21,18 @@ void _babel_list_append(IntList* list, int item) {
     list->data[list->len++] = item;
 }
 
-IntList _babel_range(int start, int end, int step) {
-    IntList list = _babel_list_from_array(NULL, 0);
+IntList _unilingua_range(int start, int end, int step) {
+    IntList list = _unilingua_list_from_array(NULL, 0);
     if (step == 0) return list;
     if (step > 0) {
-        for (int value = start; value <= end; value += step) _babel_list_append(&list, value);
+        for (int value = start; value <= end; value += step) _unilingua_list_append(&list, value);
     } else {
-        for (int value = start; value >= end; value += step) _babel_list_append(&list, value);
+        for (int value = start; value >= end; value += step) _unilingua_list_append(&list, value);
     }
     return list;
 }
 
-void _babel_print_list(IntList list) {
+void _unilingua_print_list(IntList list) {
     printf("[");
     for (int i = 0; i < list.len; ++i) {
         if (i) printf(", ");
@@ -44,7 +44,7 @@ void _babel_print_list(IntList list) {
 void print_header() {
     printf("%s", "============================================");
     printf("\n");
-    printf("%s", "      BABEL CROSS-LANG TERMINAL SHOWCASE    ");
+    printf("%s", "      UNILINGUA CROSS-LANG TERMINAL SHOWCASE    ");
     printf("\n");
     printf("%s", "============================================");
     printf("\n");
@@ -80,7 +80,7 @@ void show_menu(int page) {
         printf("\n");
         printf("%s", "2) Output complete");
         printf("\n");
-        printf("%s", "3) Thank you for testing Babel");
+        printf("%s", "3) Thank you for testing Unilingua");
         printf("\n");
     }
 }
@@ -118,8 +118,8 @@ void run_scores_panel() {
     printf("\n");
     printf("%s", "[Scores Panel]");
     printf("\n");
-    IntList scores = _babel_list_from_array((int[]){78, 85, 91}, 3);
-    _babel_list_append(&scores, 88);
+    IntList scores = _unilingua_list_from_array((int[]){78, 85, 91}, 3);
+    _unilingua_list_append(&scores, 88);
     scores.data[0] = 80;
     int count = scores.len;
     int total = 0;
@@ -130,7 +130,7 @@ void run_scores_panel() {
     }
     int avg = total / count;
     printf("%s", "scores=");
-    _babel_print_list(scores);
+    _unilingua_print_list(scores);
     printf("\n");
     printf("%s", "count=");
     printf("%d", count);
@@ -171,9 +171,9 @@ void run_prime_panel(int limit) {
     printf("%s", "scan limit=");
     printf("%d", limit);
     printf("\n");
-    IntList _babel_range_p_90 = _babel_range(1, limit, 1);
-    for (int _i = 0; _i < _babel_range_p_90.len; ++_i) {
-        int p = _babel_range_p_90.data[_i];
+    IntList _unilingua_range_p_90 = _unilingua_range(1, limit, 1);
+    for (int _i = 0; _i < _unilingua_range_p_90.len; ++_i) {
+        int p = _unilingua_range_p_90.data[_i];
         if (p == 9) {
             continue;
         }
@@ -212,8 +212,8 @@ void run_footer() {
 }
 
 int main(void) {
-    /* Cross-language Babel TUI showcase */
-    // This script is designed to be cross-target friendly and showcase core Babel features.
+    /* Cross-language Unilingua TUI showcase */
+    // This script is designed to be cross-target friendly and showcase core Unilingua features.
     print_header();
     int page = 1;
     while (page <= 3) {

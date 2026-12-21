@@ -1,7 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="900" height="260" viewBox="0 0 900 260" font-family="Segoe UI,Helvetica,Arial,sans-serif">
 <defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#4c1d95"/><stop offset="1" stop-color="#2563eb"/></linearGradient></defs>
 <rect width="900" height="260" rx="16" fill="url(#g)"/>
-<text x="48" y="100" font-size="64" font-weight="700" fill="#ffffff">Babel</text>
+<text x="48" y="100" font-size="64" font-weight="700" fill="#ffffff">Unilingua</text>
 <text x="48" y="140" font-size="22" fill="#e0e7ff">A programming language you can read out loud.</text>
 <text x="48" y="178" font-size="15" fill="#c7d2fe">Write the idea once. Run it, or turn it into</text>
 <text x="48" y="200" font-size="15" fill="#c7d2fe">Python, JavaScript, TypeScript, Java, Rust, C or C++.</text>

@@ -56,7 +56,7 @@ ELSE
     PRINT "Keep practicing"
 END IF''',
     "standaloneCall": '''DEFINE announce(message: string) -> void
-    PRINT "Babel says: " + message
+    PRINT "Unilingua says: " + message
 END FUNCTION
 
 CALL announce WITH "write once, translate everywhere"''',
@@ -104,10 +104,10 @@ def _lang_runtime_healthy(lang: str) -> bool:
     if not _lang_available(lang):
         return False
     with tempfile.TemporaryDirectory() as tmp:
-        src = Path(tmp) / "smoke.bbl"
+        src = Path(tmp) / "smoke.uni"
         src.write_text('PRINT "smoke"', encoding="utf-8")
         result = subprocess.run(  # nosec B603 - trusted local command vector for test execution
-            [sys.executable, str(ROOT_DIR / "babel_interpreter.py"), str(src), lang],
+            [sys.executable, str(ROOT_DIR / "unilingua_interpreter.py"), str(src), lang],
             cwd=tmp,
             capture_output=True,
             text=True,
@@ -128,10 +128,10 @@ def test_ide_examples_compile_and_run_for_available_targets():
             continue
         for name, code in IDE_EXAMPLES.items():
             with tempfile.TemporaryDirectory() as tmp:
-                src = Path(tmp) / "program.bbl"
+                src = Path(tmp) / "program.uni"
                 src.write_text(code, encoding="utf-8")
                 result = subprocess.run(  # nosec B603 - trusted local command vector for test execution
-                    [sys.executable, str(ROOT_DIR / "babel_interpreter.py"), str(src), lang],
+                    [sys.executable, str(ROOT_DIR / "unilingua_interpreter.py"), str(src), lang],
                     cwd=tmp,
                     capture_output=True,
                     text=True,

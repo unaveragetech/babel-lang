@@ -72,7 +72,7 @@ def test_conformance_no_cases_is_a_failure():
 
 
 def test_conformance_verify_complete_counts():
-    paths = [Path("a.bbl"), Path("b.bbl")]
+    paths = [Path("a.uni"), Path("b.uni")]
     results = [conformance.Result("a", "python", "ok")]
     assert conformance.verify_complete(results, paths, ["python"])
     full = [conformance.Result(p.stem, "python", "ok") for p in paths]

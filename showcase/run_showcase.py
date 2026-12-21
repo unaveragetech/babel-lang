@@ -5,7 +5,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-INTERPRETER = ROOT / "babel_interpreter.py"
+INTERPRETER = ROOT / "unilingua_interpreter.py"
 SHOWCASE = ROOT / "showcase"
 OUTPUTS = SHOWCASE / "outputs"
 
@@ -14,7 +14,7 @@ def discover_scripts() -> list[Path]:
     scripts = []
     for level in ("basic", "intermediate", "advanced"):
         level_dir = SHOWCASE / level
-        for script in sorted(level_dir.rglob("*.bbl")):
+        for script in sorted([*level_dir.rglob("*.uni"), *level_dir.rglob("*.bbl")]):
             if "modules" in script.parts:
                 continue
             scripts.append(script)

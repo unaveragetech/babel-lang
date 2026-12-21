@@ -1,0 +1,91 @@
+DOC Advanced type conversions and operations
+
+COMMENT Test 1: Integer to string conversion (already implicit)
+SET num TO 42
+SET str_version TO "Value: " + num
+PRINT str_version
+
+COMMENT Test 2: Boolean to string (if supported)
+SET is_active TO TRUE
+SET bool_str TO "Active: " + is_active
+PRINT bool_str
+
+COMMENT Test 3: Floating point numbers (if supported)
+COMMENT Unilingua may not support floats yet
+COMMENT SET pi TO 3.14159
+COMMENT SET circle_area TO pi * 5 * 5
+
+COMMENT Test 4: Type checking (if supported)
+COMMENT Unilingua doesn't have runtime type checking yet
+
+COMMENT Test 5: Array to string conversion (if supported)
+SET arr TO [1, 2, 3]
+COMMENT String of array might fail
+COMMENT SET arr_str TO "" + arr
+
+COMMENT Test 6: Integer division
+SET int_div TO 7 / 2
+PRINT "7 / 2 = " + int_div
+
+COMMENT Test 7: Modulo operation (if supported)
+COMMENT SET remainder TO 10 MOD 3
+COMMENT PRINT "10 mod 3 = " + remainder
+
+COMMENT Test 8: Exponentiation (if supported)
+COMMENT SET power TO 2 ^ 8
+COMMENT PRINT "2^8 = " + power
+
+COMMENT Test 9: Bitwise operations (if supported)
+COMMENT SET bitwise_and TO 5 AND 3
+COMMENT SET bitwise_or TO 5 OR 3
+
+COMMENT Test 10: Type coercion edge cases
+SET coerce_test TO 0 + "5"
+PRINT "0 + '5' = " + coerce_test
+
+COMMENT Test 11: String to number conversion in context
+SET str_num TO "10"
+SET computed TO str_num + 5
+PRINT "String '10' + 5 = " + computed
+
+COMMENT Test 12: Boolean arithmetic (if supported)
+COMMENT SET bool_math TO TRUE + FALSE
+
+COMMENT Test 13: Null/None handling (if supported)
+COMMENT Unilingua doesn't have null yet
+
+COMMENT Test 14: Infinity and NaN (if supported)
+COMMENT SET inf TO 1 / 0
+
+COMMENT Test 15: Large number handling
+SET large TO 999999999
+SET larger TO large + large
+PRINT "Large number: " + larger
+
+COMMENT Test 16: Negative operations
+SET neg_val TO -10
+SET neg_string TO "-5"
+SET combined_neg TO neg_val + neg_string
+PRINT "Negative combined: " + combined_neg
+
+COMMENT Test 17: Zero division behavior
+COMMENT SET zero_div TO 10 / 0
+
+COMMENT Test 18: Type consistency across operations
+SET a TO 5
+SET b TO "5"
+IF a = b
+    PRINT "5 equals '5': type coercion works"
+ELSE
+    PRINT "5 not equal to '5': strict typing"
+END IF
+
+COMMENT Test 19: Multiple conversions
+SET multi_convert TO "" + 10 + 20 + "30"
+PRINT "Multi-convert: " + multi_convert
+
+COMMENT Test 20: Operator precedence with mixed types
+SET mixed_calc TO 2 + 3 + "4" + 5
+PRINT "Mixed calc: " + mixed_calc
+
+PRINT "Type conversion tests completed!"

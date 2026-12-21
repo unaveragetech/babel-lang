@@ -8,10 +8,10 @@ REPO_ROOT = ROOT.parent
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from babel_interpreter import BabelInterpreter
+from unilingua_interpreter import UnilinguaInterpreter
 from lang_rules.rules_factory import TargetLang
 
-SCRIPT = ROOT / "cross_lang_tui_showcase.bbl"
+SCRIPT = ROOT / "cross_lang_tui_showcase.uni"
 OUT_DIR = ROOT / "generated"
 
 TARGET_FILES = {
@@ -27,16 +27,16 @@ TARGET_FILES = {
 
 def main() -> int:
     if not SCRIPT.exists():
-        print(f"Missing Babel script: {SCRIPT}")
+        print(f"Missing Unilingua script: {SCRIPT}")
         return 1
 
     code = SCRIPT.read_text(encoding="utf-8")
     OUT_DIR.mkdir(parents=True, exist_ok=True)
 
-    print("Compiling Babel showcase to all supported targets...")
+    print("Compiling Unilingua showcase to all supported targets...")
     for target, filename in TARGET_FILES.items():
         out_path = OUT_DIR / filename
-        compiler = BabelInterpreter(target)
+        compiler = UnilinguaInterpreter(target)
         compiler.compile(code, str(out_path))
         print(f"[OK] {target.value:>7} -> {out_path.name}")
 

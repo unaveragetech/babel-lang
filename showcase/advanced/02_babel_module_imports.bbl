@@ -1,8 +1,0 @@
-COMMENT Advanced 02: IMPORT BABEL module and call exported functions
-IMPORT BABEL "./modules/math_tools.bbl" AS tools
-
-SET n TO 6
-PRINT "module=" + tools.module_name
-PRINT "square(" + n + ")=" + tools.square(n)
-PRINT "cube(" + n + ")=" + tools.cube(n)
-PRINT "sum_to_n(" + n + ")=" + tools.sum_to_n(n)

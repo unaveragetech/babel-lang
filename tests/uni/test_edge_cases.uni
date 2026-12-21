@@ -1,0 +1,213 @@
+DOC Comprehensive edge case tests for Unilingua language
+DOC Tests string handling, comments, type conversions, and more
+
+COMMENT Test 1: String concatenation with multiple types
+SET name TO "Alice"
+SET age TO 30
+SET combined TO name + " is " + age + " years old"
+PRINT "Test 1 - String concat with types: " + combined
+
+COMMENT Test 2: Empty string handling
+SET empty TO ""
+PRINT "Test 2 - Empty string: [" + empty + "]"
+
+COMMENT Test 3: String with escaped quotes
+SET quote_str TO "She said \"hello\""
+PRINT "Test 3 - Escaped quotes: " + quote_str
+
+COMMENT Test 4: Negative numbers
+SET neg TO -5
+SET pos TO 10
+SET result TO neg + pos
+PRINT "Test 4 - Negative numbers: " + neg + " + " + pos + " = " + result
+
+COMMENT Test 5: Arithmetic precedence
+SET calc TO 2 + 3 * 4
+PRINT "Test 5 - Precedence (2+3*4): " + calc
+
+COMMENT Test 6: Division and modulo
+SET div_result TO 10 / 2
+SET mod_result TO 10 / 3
+PRINT "Test 6 - Division: 10/2 = " + div_result
+
+COMMENT Test 7: Boolean operations
+IF TRUE AND FALSE
+    PRINT "Test 7 - AND: TRUE"
+ELSE
+    PRINT "Test 7 - AND: FALSE (correct)"
+END IF
+
+COMMENT Test 8: NOT operation
+IF NOT FALSE
+    PRINT "Test 8 - NOT FALSE: TRUE (correct)"
+END IF
+
+COMMENT Test 9: Comparison chains
+SET x TO 5
+IF x > 0 AND x < 10
+    PRINT "Test 9 - Comparison chain: PASS"
+END IF
+
+COMMENT Test 10: Multiple variables in condition
+SET a TO 1
+SET b TO 2
+SET c TO 3
+IF a < b AND b < c AND a < c
+    PRINT "Test 10 - Multi-condition: PASS"
+END IF
+
+COMMENT Test 11: Array operations - append and access
+SET numbers TO [1, 2, 3]
+APPEND 4 TO numbers
+APPEND 5 TO numbers
+PRINT "Test 11 - Array after appends: " + numbers[0]
+
+COMMENT Test 12: Array index modification
+SET arr TO [10, 20, 30]
+SET arr[1] TO 99
+PRINT "Test 12 - Array index modify: " + arr[1]
+
+COMMENT Test 13: Array length
+SET test_arr TO [1, 2, 3, 4, 5]
+SET len TO LENGTH OF test_arr
+PRINT "Test 13 - Array length: " + len
+
+COMMENT Test 14: Zero value
+SET zero TO 0
+IF zero = 0
+    PRINT "Test 14 - Zero equality: PASS"
+END IF
+
+COMMENT Test 15: Function with no arguments
+DEFINE greet_everyone() -> void
+    PRINT "Hello everyone!"
+END FUNCTION
+
+CALL greet_everyone
+
+COMMENT Test 16: Function returning zero
+DEFINE return_zero() -> int
+    RETURN 0
+END FUNCTION
+
+SET zero_result TO CALL return_zero
+PRINT "Test 16 - Function returns zero: " + zero_result
+
+COMMENT Test 17: Nested function calls
+DEFINE add(x: int, y: int) -> int
+    RETURN x + y
+END FUNCTION
+
+DEFINE multiply(x: int, y: int) -> int
+    RETURN x * y
+END FUNCTION
+
+SET nested TO CALL add WITH 2 AND CALL multiply WITH 3 AND 4
+PRINT "Test 17 - Nested calls (2 + (3*4)): " + nested
+
+COMMENT Test 18: Recursive function - factorial
+DEFINE factorial(n: int) -> int
+    IF n <= 1
+        RETURN 1
+    END IF
+    SET prev TO CALL factorial WITH n - 1
+    RETURN n * prev
+END FUNCTION
+
+SET fact5 TO CALL factorial WITH 5
+PRINT "Test 18 - Factorial(5): " + fact5
+
+COMMENT Test 19: Range iteration
+PRINT "Test 19 - Range iteration:"
+FOR i IN RANGE 1 TO 3
+    PRINT "  i=" + i
+END FOR
+
+COMMENT Test 20: Range with step
+PRINT "Test 20 - Range with step (1 to 5 step 2):"
+FOR i IN RANGE 1 TO 5 STEP 2
+    PRINT "  i=" + i
+END FOR
+
+COMMENT Test 21: Break in loop
+PRINT "Test 21 - Break test:"
+SET counter TO 0
+WHILE counter < 10
+    IF counter = 3
+        BREAK
+    END IF
+    PRINT "  counter=" + counter
+    ADD 1 TO counter
+END WHILE
+
+COMMENT Test 22: Continue in loop
+PRINT "Test 22 - Continue test:"
+FOR j IN RANGE 1 TO 5
+    IF j = 3
+        CONTINUE
+    END IF
+    PRINT "  j=" + j
+END FOR
+
+COMMENT Test 23: Nested loops with break
+PRINT "Test 23 - Nested loops:"
+SET outer TO 0
+WHILE outer < 3
+    SET inner TO 0
+    WHILE inner < 3
+        IF inner = 1
+            BREAK
+        END IF
+        PRINT "  outer=" + outer + " inner=" + inner
+        ADD 1 TO inner
+    END WHILE
+    ADD 1 TO outer
+END WHILE
+
+COMMENT Test 24: Large numbers
+SET large TO 1000000
+PRINT "Test 24 - Large number: " + large
+
+COMMENT Test 25: Expression in array literal
+SET dynamic_arr TO [1 + 1, 2 * 2, 5 - 1]
+PRINT "Test 25 - Expressions in array: [" + dynamic_arr[0] + ", " + dynamic_arr[1] + ", " + dynamic_arr[2] + "]"
+
+COMMENT Test 26: String comparison (if supported)
+SET str1 TO "hello"
+SET str2 TO "hello"
+IF str1 = str2
+    PRINT "Test 26 - String equality: PASS"
+ELSE
+    PRINT "Test 26 - String equality: FAIL (unsupported?)"
+END IF
+
+COMMENT Test 27: Multiple else-if branches
+SET grade TO 75
+IF grade >= 90
+    PRINT "Test 27 - Grade: A"
+ELSE IF grade >= 80
+    PRINT "Test 27 - Grade: B"
+ELSE IF grade >= 70
+    PRINT "Test 27 - Grade: C (correct)"
+ELSE IF grade >= 60
+    PRINT "Test 27 - Grade: D"
+ELSE
+    PRINT "Test 27 - Grade: F"
+END IF
+
+COMMENT Test 28: Add to counter
+SET counter TO 5
+ADD 10 TO counter
+PRINT "Test 28 - ADD operation: " + counter
+
+COMMENT Test 29: Subtract via negative add (if supported)
+SET val TO 20
+ADD -5 TO val
+PRINT "Test 29 - ADD negative: " + val
+
+COMMENT Test 30: Empty array
+SET empty_arr TO []
+PRINT "Test 30 - Empty array length: " + LENGTH OF empty_arr
+
+COMMENT End of edge case tests
+PRINT "All edge case tests completed!"

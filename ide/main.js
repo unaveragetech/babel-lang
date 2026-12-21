@@ -65,7 +65,7 @@ END IF`
     standaloneCall: {
         label: "Call Statement",
         code: `DEFINE announce(message: string) -> void
-    PRINT "Babel says: " + message
+    PRINT "Unilingua says: " + message
 END FUNCTION
 
 CALL announce WITH "write once, translate everywhere"`
@@ -110,22 +110,22 @@ const languageLabels = {
 const playgroundTemplates = [
     {
         id: "bbl-set",
-        label: "Babel · SET",
-        lang: "babel",
+        label: "Unilingua · SET",
+        lang: "unilingua",
         template: "SET {{name}} TO {{value}}",
         defaults: {name: "x", value: "10"}
     },
     {
         id: "bbl-call",
-        label: "Babel · CALL",
-        lang: "babel",
+        label: "Unilingua · CALL",
+        lang: "unilingua",
         template: "SET {{target}} TO CALL {{fn}} WITH {{arg}}",
         defaults: {target: "result", fn: "double", arg: "x"}
     },
     {
         id: "bbl-print",
-        label: "Babel · PRINT",
-        lang: "babel",
+        label: "Unilingua · PRINT",
+        lang: "unilingua",
         template: "PRINT {{message}}",
         defaults: {message: '"done"'}
     },
@@ -465,7 +465,7 @@ function initializePlayground() {
                 .map((block) => {
                     const template = getTemplateById(block.templateId);
                     const rendered = materializeTemplate(block.templateText, block.values);
-                    if (template.lang === "babel") {
+                    if (template.lang === "unilingua") {
                         return rendered;
                     }
                     return `COMMENT [${template.lang}]\nCOMMENT ${rendered.replace(/\n/g, " ")}`;
@@ -482,7 +482,7 @@ async function compileAndRun() {
     const bblText = sourceEditor.value.trim();
     const lang = targetLang.value;
     if (!bblText) {
-        setStatus("Add some Babel source first", "error");
+        setStatus("Add some Unilingua source first", "error");
         return;
     }
 
@@ -520,7 +520,7 @@ async function compileAndRun() {
     } catch (error) {
         setStatus("Backend unavailable", "error");
         executionOutput.textContent = [
-            "Could not reach the Babel IDE backend.",
+            "Could not reach the Unilingua IDE backend.",
             "Start it with: python start_ide.py",
             "",
             String(error)
@@ -547,7 +547,7 @@ async function askAiTutor() {
     aiAnswer.textContent = "Thinking with docs retrieval...";
 
     try {
-        const response = await fetch("/ask_babel", {
+        const response = await fetch("/ask_unilingua", {
             method: "POST",
             headers: {"Content-Type": "application/json"},
             body: JSON.stringify({
@@ -619,7 +619,7 @@ if (openPlaygroundButton) {
 
 if (openGuideButton) {
     openGuideButton.addEventListener("click", () => {
-        loadDocFile("BABEL_USER_GUIDE.md");
+        loadDocFile("UNILINGUA_USER_GUIDE.md");
         showTab("docs");
     });
 }

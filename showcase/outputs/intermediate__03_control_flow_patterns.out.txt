@@ -1,4 +1,4 @@
-script: showcase\intermediate\03_control_flow_patterns.bbl
+script: showcase\intermediate\03_control_flow_patterns.uni
 returncode: 0
 
 --- STDOUT ---

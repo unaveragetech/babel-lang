@@ -9,9 +9,9 @@ import pytest
 ROOT_DIR = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT_DIR))
 
-from babel_interpreter import BabelInterpreter
+from unilingua_interpreter import UnilinguaInterpreter
 
-WORKLOAD = ROOT_DIR / "tests" / "workloads" / "quantized_nn.bbl"
+WORKLOAD = ROOT_DIR / "tests" / "workloads" / "quantized_nn.uni"
 
 TARGET_TOOLS = {
     "python": sys.executable,
@@ -27,8 +27,8 @@ TARGET_TOOLS = {
 
 def test_workload_reference_output():
     source = WORKLOAD.read_text(encoding="utf-8")
-    assert BabelInterpreter().check(source, strict=True) == []
-    output = BabelInterpreter().run(source)
+    assert UnilinguaInterpreter().check(source, strict=True) == []
+    output = UnilinguaInterpreter().run(source)
     assert len(output) == 4
     assert output[1] == "32"
     assert output[3] == "20"
@@ -36,9 +36,9 @@ def test_workload_reference_output():
 
 @pytest.mark.parametrize("target", [t for t, tool in TARGET_TOOLS.items() if tool])
 def test_workload_matches_reference(target, tmp_path):
-    expected = BabelInterpreter().run(WORKLOAD.read_text(encoding="utf-8"))
+    expected = UnilinguaInterpreter().run(WORKLOAD.read_text(encoding="utf-8"))
     proc = subprocess.run(
-        [sys.executable, str(ROOT_DIR / "babel_interpreter.py"), str(WORKLOAD), target],
+        [sys.executable, str(ROOT_DIR / "unilingua_interpreter.py"), str(WORKLOAD), target],
         capture_output=True, text=True, timeout=180, cwd=tmp_path,
     )
     assert proc.returncode == 0, (target, proc.stdout, proc.stderr)

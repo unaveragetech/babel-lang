@@ -1,4 +1,4 @@
-script: showcase\advanced\01_runtime_python_features.bbl
+script: showcase\advanced\01_runtime_python_features.uni
 returncode: 0
 
 --- STDOUT ---

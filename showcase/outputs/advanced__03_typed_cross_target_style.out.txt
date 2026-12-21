@@ -1,4 +1,4 @@
-script: showcase\advanced\03_typed_cross_target_style.bbl
+script: showcase\advanced\03_typed_cross_target_style.uni
 returncode: 0
 
 --- STDOUT ---

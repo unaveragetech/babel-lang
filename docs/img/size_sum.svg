@@ -2,7 +2,7 @@
 <rect width="720" height="304" rx="10" fill="#ffffff" stroke="#e5e7eb"/>
 <text x="20" y="32" font-size="17" font-weight="600" fill="#111827">Sum and average a list</text>
 <text x="20" y="52" font-size="12" fill="#6b7280">characters of source, shorter is lighter</text>
-<text x="100" y="87" font-size="13" text-anchor="end" fill="#111827" font-weight="600">Babel</text>
+<text x="100" y="87" font-size="13" text-anchor="end" fill="#111827" font-weight="600">Unilingua</text>
 <rect x="110" y="73" width="219" height="22" rx="4" fill="#6d28d9"/>
 <text x="337" y="89" font-size="12" fill="#374151">131</text>
 <text x="100" y="121" font-size="13" text-anchor="end" fill="#111827" font-weight="400">Python</text>

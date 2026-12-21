@@ -1,8 +1,8 @@
-script: showcase\basic\01_hello.bbl
+script: showcase\basic\01_hello.uni
 returncode: 0
 
 --- STDOUT ---
-Hello from Babel Showcase!
+Hello from Unilingua Showcase!
 
 --- STDERR ---
 

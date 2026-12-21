@@ -13,7 +13,7 @@ def find_port(preferred: int = 5000, span: int = 50) -> int:
         with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
             if sock.connect_ex(("127.0.0.1", port)) != 0:
                 return port
-    raise RuntimeError("No free local port found for the Babel IDE")
+    raise RuntimeError("No free local port found for the Unilingua IDE")
 
 
 def wait_for_server(host: str, port: int, timeout_seconds: float = 12.0) -> bool:
@@ -29,7 +29,7 @@ def wait_for_server(host: str, port: int, timeout_seconds: float = 12.0) -> bool
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
-        description="Start the Babel IDE backend and open the browser.",
+        description="Start the Unilingua IDE backend and open the browser.",
     )
     parser.add_argument("--host", default="127.0.0.1", help="Host for local IDE URL (default: 127.0.0.1)")
     parser.add_argument("--port", type=int, help="Port for IDE backend (default: auto-find from 5000)")
@@ -65,18 +65,18 @@ def stop_process(server_process: subprocess.Popen) -> None:
         server_process.wait(timeout=2)
 
 
-def start_babel_ide(host: str = "127.0.0.1", port: int | None = None, open_browser: bool = True, debug: bool = False) -> int:
+def start_unilingua_ide(host: str = "127.0.0.1", port: int | None = None, open_browser: bool = True, debug: bool = False) -> int:
     resolved_port = int(port or os.environ.get("PORT") or find_port())
     env = os.environ.copy()
     dotenv_values = load_dotenv_file(Path(__file__).resolve().parent / ".env")
     for key, value in dotenv_values.items():
-        if key.startswith("BABEL_"):
+        if key.startswith("UNILINGUA_"):
             env[key] = value
         else:
             env.setdefault(key, value)
     env["PORT"] = str(resolved_port)
     if debug:
-        env["BABEL_IDE_DEBUG"] = "1"
+        env["UNILINGUA_IDE_DEBUG"] = "1"
     backend_server = Path(__file__).resolve().parent / "ide" / "backend_server.py"
 
     if not backend_server.exists():
@@ -84,7 +84,7 @@ def start_babel_ide(host: str = "127.0.0.1", port: int | None = None, open_brows
         return 1
 
     url = f"http://{host}:{resolved_port}/"
-    print("Starting Babel IDE...")
+    print("Starting Unilingua IDE...")
     print(f"  Backend script: {backend_server}")
     print(f"  URL: {url}")
 
@@ -96,24 +96,24 @@ def start_babel_ide(host: str = "127.0.0.1", port: int | None = None, open_brows
     ready = wait_for_server(host, resolved_port)
     if not ready:
         stop_process(server_process)
-        print("Babel IDE failed to start in time.")
+        print("Unilingua IDE failed to start in time.")
         print("Tip: check Flask dependencies and whether another process is using the port.")
         return 1
 
     if open_browser:
         webbrowser.open(url)
 
-    print(f"Babel IDE is running at {url}")
+    print(f"Unilingua IDE is running at {url}")
     print("What you can do now:")
-    print("  • Write Babel code and run it against any target language")
+    print("  • Write Unilingua code and run it against any target language")
     print("  • Check diagnostics and inspect generated target code")
     print("  • Explore built-in examples, including classes and memory helpers")
     print("  • Use AI Tutor tab for docs-grounded Q&A (Ollama + embeddings)")
     print("    - Optional env vars:")
-    print("      BABEL_OLLAMA_URL=http://127.0.0.1:11434")
-    print("      BABEL_OLLAMA_CHAT_MODEL=llama3.1")
-    print("      BABEL_OLLAMA_EMBED_MODEL=nomic-embed-text")
-    print("      BABEL_OLLAMA_TIMEOUT_SECONDS=120")
+    print("      UNILINGUA_OLLAMA_URL=http://127.0.0.1:11434")
+    print("      UNILINGUA_OLLAMA_CHAT_MODEL=llama3.1")
+    print("      UNILINGUA_OLLAMA_EMBED_MODEL=nomic-embed-text")
+    print("      UNILINGUA_OLLAMA_TIMEOUT_SECONDS=120")
     print("Press Ctrl+C to stop.")
 
     try:
@@ -127,7 +127,7 @@ def start_babel_ide(host: str = "127.0.0.1", port: int | None = None, open_brows
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
     try:
-        return start_babel_ide(
+        return start_unilingua_ide(
             host=args.host,
             port=args.port,
             open_browser=not args.no_browser,

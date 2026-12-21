@@ -1,4 +1,4 @@
-script: showcase\intermediate\01_functions_recursion.bbl
+script: showcase\intermediate\01_functions_recursion.uni
 returncode: 0
 
 --- STDOUT ---

@@ -1,0 +1,22 @@
+DOC Runtime-only Unilingua superpowers demo (Python runtime mode)
+COMMENT Demonstrates IMPORT, IMPORT UNILINGUA, ADDRESS OF, DEREF in one script.
+
+IMPORT math
+IMPORT UNILINGUA "cross lang example/modules/runtime_tools.uni" AS rt
+
+PRINT "-- runtime feature panel --"
+PRINT rt.banner("unilingua")
+
+SET rooted TO math.sqrt(144)
+PRINT "sqrt(144)=" + rooted
+
+SET counter TO 7
+SET ptr TO ADDRESS OF counter
+
+SET current TO DEREF ptr
+SET next TO rt.scale(current, 3)
+SET DEREF ptr TO next
+
+PRINT "counter before=7"
+PRINT "counter after=" + counter
+PRINT "deref(ptr)=" + DEREF ptr

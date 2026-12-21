@@ -1,4 +1,4 @@
-script: showcase\advanced\06_pointer_driven_state.bbl
+script: showcase\advanced\06_pointer_driven_state.uni
 returncode: 0
 
 --- STDOUT ---

@@ -5043,8 +5043,8 @@
   "case": "91_remainder_boundaries",
   "target": "python",
   "code": "ok",
-  "expected": "",
-  "actual": "",
+  "expected": "9223372036854775806\n1\n-1\n-9223372036854775806\n0\n9223372036854775806\n-1\n1\n1\n2\n-2\n1.5\n0.5\n78\n9223372036854775807\n-9223372036854775807\n9223372036854775806\n-1",
+  "actual": "9223372036854775806\n1\n-1\n-9223372036854775806\n0\n9223372036854775806\n-1\n1\n1\n2\n-2\n1.5\n0.5\n78\n9223372036854775807\n-9223372036854775807\n9223372036854775806\n-1",
   "error": ""
  },
  {
@@ -5067,144 +5067,480 @@
   "case": "91_remainder_boundaries",
   "target": "java",
   "code": "ok",
-  "expected": "",
-  "actual": "",
+  "expected": "9223372036854775806\n1\n-1\n-9223372036854775806\n0\n9223372036854775806\n-1\n1\n1\n2\n-2\n1.5\n0.5\n78\n9223372036854775807\n-9223372036854775807\n9223372036854775806\n-1",
+  "actual": "9223372036854775806\n1\n-1\n-9223372036854775806\n0\n9223372036854775806\n-1\n1\n1\n2\n-2\n1.5\n0.5\n78\n9223372036854775807\n-9223372036854775807\n9223372036854775806\n-1",
   "error": ""
  },
  {
   "case": "91_remainder_boundaries",
   "target": "rust",
   "code": "ok",
-  "expected": "",
-  "actual": "",
+  "expected": "9223372036854775806\n1\n-1\n-9223372036854775806\n0\n9223372036854775806\n-1\n1\n1\n2\n-2\n1.5\n0.5\n78\n9223372036854775807\n-9223372036854775807\n9223372036854775806\n-1",
+  "actual": "9223372036854775806\n1\n-1\n-9223372036854775806\n0\n9223372036854775806\n-1\n1\n1\n2\n-2\n1.5\n0.5\n78\n9223372036854775807\n-9223372036854775807\n9223372036854775806\n-1",
   "error": ""
  },
  {
   "case": "91_remainder_boundaries",
   "target": "c",
   "code": "ok",
-  "expected": "",
-  "actual": "",
+  "expected": "9223372036854775806\n1\n-1\n-9223372036854775806\n0\n9223372036854775806\n-1\n1\n1\n2\n-2\n1.5\n0.5\n78\n9223372036854775807\n-9223372036854775807\n9223372036854775806\n-1",
+  "actual": "9223372036854775806\n1\n-1\n-9223372036854775806\n0\n9223372036854775806\n-1\n1\n1\n2\n-2\n1.5\n0.5\n78\n9223372036854775807\n-9223372036854775807\n9223372036854775806\n-1",
   "error": ""
  },
  {
   "case": "91_remainder_boundaries",
   "target": "cpp",
   "code": "ok",
-  "expected": "",
-  "actual": "",
+  "expected": "9223372036854775806\n1\n-1\n-9223372036854775806\n0\n9223372036854775806\n-1\n1\n1\n2\n-2\n1.5\n0.5\n78\n9223372036854775807\n-9223372036854775807\n9223372036854775806\n-1",
+  "actual": "9223372036854775806\n1\n-1\n-9223372036854775806\n0\n9223372036854775806\n-1\n1\n1\n2\n-2\n1.5\n0.5\n78\n9223372036854775807\n-9223372036854775807\n9223372036854775806\n-1",
   "error": ""
  },
  {
   "case": "92_nested_iteration_contract",
   "target": "python",
   "code": "ok",
-  "expected": "",
-  "actual": "",
+  "expected": "[[1, 2, 9], [3, 9]]\n[[1, 2, 3.5, 4]]\n[[5, 6]]\n[[7, 8]]\n[[1, 2, 9, 10], [3, 9, 10]]",
+  "actual": "[[1, 2, 9], [3, 9]]\n[[1, 2, 3.5, 4]]\n[[5, 6]]\n[[7, 8]]\n[[1, 2, 9, 10], [3, 9, 10]]",
   "error": ""
  },
  {
   "case": "92_nested_iteration_contract",
   "target": "js",
   "code": "ok",
-  "expected": "",
-  "actual": "",
+  "expected": "[[1, 2, 9], [3, 9]]\n[[1, 2, 3.5, 4]]\n[[5, 6]]\n[[7, 8]]\n[[1, 2, 9, 10], [3, 9, 10]]",
+  "actual": "[[1, 2, 9], [3, 9]]\n[[1, 2, 3.5, 4]]\n[[5, 6]]\n[[7, 8]]\n[[1, 2, 9, 10], [3, 9, 10]]",
   "error": ""
  },
  {
   "case": "92_nested_iteration_contract",
   "target": "ts",
   "code": "ok",
-  "expected": "",
-  "actual": "",
+  "expected": "[[1, 2, 9], [3, 9]]\n[[1, 2, 3.5, 4]]\n[[5, 6]]\n[[7, 8]]\n[[1, 2, 9, 10], [3, 9, 10]]",
+  "actual": "[[1, 2, 9], [3, 9]]\n[[1, 2, 3.5, 4]]\n[[5, 6]]\n[[7, 8]]\n[[1, 2, 9, 10], [3, 9, 10]]",
   "error": ""
  },
  {
   "case": "92_nested_iteration_contract",
   "target": "java",
   "code": "ok",
-  "expected": "",
-  "actual": "",
+  "expected": "[[1, 2, 9], [3, 9]]\n[[1, 2, 3.5, 4]]\n[[5, 6]]\n[[7, 8]]\n[[1, 2, 9, 10], [3, 9, 10]]",
+  "actual": "[[1, 2, 9], [3, 9]]\n[[1, 2, 3.5, 4]]\n[[5, 6]]\n[[7, 8]]\n[[1, 2, 9, 10], [3, 9, 10]]",
   "error": ""
  },
  {
   "case": "92_nested_iteration_contract",
   "target": "rust",
   "code": "ok",
-  "expected": "",
-  "actual": "",
+  "expected": "[[1, 2, 9], [3, 9]]\n[[1, 2, 3.5, 4]]\n[[5, 6]]\n[[7, 8]]\n[[1, 2, 9, 10], [3, 9, 10]]",
+  "actual": "[[1, 2, 9], [3, 9]]\n[[1, 2, 3.5, 4]]\n[[5, 6]]\n[[7, 8]]\n[[1, 2, 9, 10], [3, 9, 10]]",
   "error": ""
  },
  {
   "case": "92_nested_iteration_contract",
   "target": "c",
   "code": "ok",
-  "expected": "",
-  "actual": "",
+  "expected": "[[1, 2, 9], [3, 9]]\n[[1, 2, 3.5, 4]]\n[[5, 6]]\n[[7, 8]]\n[[1, 2, 9, 10], [3, 9, 10]]",
+  "actual": "[[1, 2, 9], [3, 9]]\n[[1, 2, 3.5, 4]]\n[[5, 6]]\n[[7, 8]]\n[[1, 2, 9, 10], [3, 9, 10]]",
   "error": ""
  },
  {
   "case": "92_nested_iteration_contract",
   "target": "cpp",
   "code": "ok",
-  "expected": "",
-  "actual": "",
+  "expected": "[[1, 2, 9], [3, 9]]\n[[1, 2, 3.5, 4]]\n[[5, 6]]\n[[7, 8]]\n[[1, 2, 9, 10], [3, 9, 10]]",
+  "actual": "[[1, 2, 9], [3, 9]]\n[[1, 2, 3.5, 4]]\n[[5, 6]]\n[[7, 8]]\n[[1, 2, 9, 10], [3, 9, 10]]",
   "error": ""
  },
  {
   "case": "93_number_equality_membership",
   "target": "python",
   "code": "ok",
-  "expected": "",
-  "actual": "",
+  "expected": "true\ntrue\nfalse\ntrue\ntrue\nfalse\ntrue\ntrue\ntrue\nfalse\ntrue\nfalse\ntrue\ntrue\ntrue",
+  "actual": "true\ntrue\nfalse\ntrue\ntrue\nfalse\ntrue\ntrue\ntrue\nfalse\ntrue\nfalse\ntrue\ntrue\ntrue",
   "error": ""
  },
  {
   "case": "93_number_equality_membership",
   "target": "js",
   "code": "ok",
-  "expected": "",
-  "actual": "",
+  "expected": "true\ntrue\nfalse\ntrue\ntrue\nfalse\ntrue\ntrue\ntrue\nfalse\ntrue\nfalse\ntrue\ntrue\ntrue",
+  "actual": "true\ntrue\nfalse\ntrue\ntrue\nfalse\ntrue\ntrue\ntrue\nfalse\ntrue\nfalse\ntrue\ntrue\ntrue",
   "error": ""
  },
  {
   "case": "93_number_equality_membership",
   "target": "ts",
   "code": "ok",
-  "expected": "",
-  "actual": "",
+  "expected": "true\ntrue\nfalse\ntrue\ntrue\nfalse\ntrue\ntrue\ntrue\nfalse\ntrue\nfalse\ntrue\ntrue\ntrue",
+  "actual": "true\ntrue\nfalse\ntrue\ntrue\nfalse\ntrue\ntrue\ntrue\nfalse\ntrue\nfalse\ntrue\ntrue\ntrue",
   "error": ""
  },
  {
   "case": "93_number_equality_membership",
   "target": "java",
   "code": "ok",
-  "expected": "",
-  "actual": "",
+  "expected": "true\ntrue\nfalse\ntrue\ntrue\nfalse\ntrue\ntrue\ntrue\nfalse\ntrue\nfalse\ntrue\ntrue\ntrue",
+  "actual": "true\ntrue\nfalse\ntrue\ntrue\nfalse\ntrue\ntrue\ntrue\nfalse\ntrue\nfalse\ntrue\ntrue\ntrue",
   "error": ""
  },
  {
   "case": "93_number_equality_membership",
   "target": "rust",
   "code": "ok",
-  "expected": "",
-  "actual": "",
+  "expected": "true\ntrue\nfalse\ntrue\ntrue\nfalse\ntrue\ntrue\ntrue\nfalse\ntrue\nfalse\ntrue\ntrue\ntrue",
+  "actual": "true\ntrue\nfalse\ntrue\ntrue\nfalse\ntrue\ntrue\ntrue\nfalse\ntrue\nfalse\ntrue\ntrue\ntrue",
   "error": ""
  },
  {
   "case": "93_number_equality_membership",
   "target": "c",
   "code": "ok",
-  "expected": "",
-  "actual": "",
+  "expected": "true\ntrue\nfalse\ntrue\ntrue\nfalse\ntrue\ntrue\ntrue\nfalse\ntrue\nfalse\ntrue\ntrue\ntrue",
+  "actual": "true\ntrue\nfalse\ntrue\ntrue\nfalse\ntrue\ntrue\ntrue\nfalse\ntrue\nfalse\ntrue\ntrue\ntrue",
   "error": ""
  },
  {
   "case": "93_number_equality_membership",
   "target": "cpp",
   "code": "ok",
+  "expected": "true\ntrue\nfalse\ntrue\ntrue\nfalse\ntrue\ntrue\ntrue\nfalse\ntrue\nfalse\ntrue\ntrue\ntrue",
+  "actual": "true\ntrue\nfalse\ntrue\ntrue\nfalse\ntrue\ntrue\ntrue\nfalse\ntrue\nfalse\ntrue\ntrue\ntrue",
+  "error": ""
+ },
+ {
+  "case": "94_range_materialized",
+  "target": "python",
+  "code": "ok",
+  "expected": "[1, 2, 3]\ntrue\ntrue\n[1, 2, 3, 4]\n4\n1\n4\n[1, 2, 3, 4, 5]\n[5, 6, 7]\ntrue\n[3, 2, 1]\ntrue\n[]\ntrue\ntrue\n10\n[0, 2, 4, 6]",
+  "actual": "[1, 2, 3]\ntrue\ntrue\n[1, 2, 3, 4]\n4\n1\n4\n[1, 2, 3, 4, 5]\n[5, 6, 7]\ntrue\n[3, 2, 1]\ntrue\n[]\ntrue\ntrue\n10\n[0, 2, 4, 6]",
+  "error": ""
+ },
+ {
+  "case": "94_range_materialized",
+  "target": "js",
+  "code": "ok",
+  "expected": "[1, 2, 3]\ntrue\ntrue\n[1, 2, 3, 4]\n4\n1\n4\n[1, 2, 3, 4, 5]\n[5, 6, 7]\ntrue\n[3, 2, 1]\ntrue\n[]\ntrue\ntrue\n10\n[0, 2, 4, 6]",
+  "actual": "[1, 2, 3]\ntrue\ntrue\n[1, 2, 3, 4]\n4\n1\n4\n[1, 2, 3, 4, 5]\n[5, 6, 7]\ntrue\n[3, 2, 1]\ntrue\n[]\ntrue\ntrue\n10\n[0, 2, 4, 6]",
+  "error": ""
+ },
+ {
+  "case": "94_range_materialized",
+  "target": "ts",
+  "code": "ok",
+  "expected": "[1, 2, 3]\ntrue\ntrue\n[1, 2, 3, 4]\n4\n1\n4\n[1, 2, 3, 4, 5]\n[5, 6, 7]\ntrue\n[3, 2, 1]\ntrue\n[]\ntrue\ntrue\n10\n[0, 2, 4, 6]",
+  "actual": "[1, 2, 3]\ntrue\ntrue\n[1, 2, 3, 4]\n4\n1\n4\n[1, 2, 3, 4, 5]\n[5, 6, 7]\ntrue\n[3, 2, 1]\ntrue\n[]\ntrue\ntrue\n10\n[0, 2, 4, 6]",
+  "error": ""
+ },
+ {
+  "case": "94_range_materialized",
+  "target": "java",
+  "code": "ok",
+  "expected": "[1, 2, 3]\ntrue\ntrue\n[1, 2, 3, 4]\n4\n1\n4\n[1, 2, 3, 4, 5]\n[5, 6, 7]\ntrue\n[3, 2, 1]\ntrue\n[]\ntrue\ntrue\n10\n[0, 2, 4, 6]",
+  "actual": "[1, 2, 3]\ntrue\ntrue\n[1, 2, 3, 4]\n4\n1\n4\n[1, 2, 3, 4, 5]\n[5, 6, 7]\ntrue\n[3, 2, 1]\ntrue\n[]\ntrue\ntrue\n10\n[0, 2, 4, 6]",
+  "error": ""
+ },
+ {
+  "case": "94_range_materialized",
+  "target": "rust",
+  "code": "ok",
+  "expected": "[1, 2, 3]\ntrue\ntrue\n[1, 2, 3, 4]\n4\n1\n4\n[1, 2, 3, 4, 5]\n[5, 6, 7]\ntrue\n[3, 2, 1]\ntrue\n[]\ntrue\ntrue\n10\n[0, 2, 4, 6]",
+  "actual": "[1, 2, 3]\ntrue\ntrue\n[1, 2, 3, 4]\n4\n1\n4\n[1, 2, 3, 4, 5]\n[5, 6, 7]\ntrue\n[3, 2, 1]\ntrue\n[]\ntrue\ntrue\n10\n[0, 2, 4, 6]",
+  "error": ""
+ },
+ {
+  "case": "94_range_materialized",
+  "target": "c",
+  "code": "ok",
+  "expected": "[1, 2, 3]\ntrue\ntrue\n[1, 2, 3, 4]\n4\n1\n4\n[1, 2, 3, 4, 5]\n[5, 6, 7]\ntrue\n[3, 2, 1]\ntrue\n[]\ntrue\ntrue\n10\n[0, 2, 4, 6]",
+  "actual": "[1, 2, 3]\ntrue\ntrue\n[1, 2, 3, 4]\n4\n1\n4\n[1, 2, 3, 4, 5]\n[5, 6, 7]\ntrue\n[3, 2, 1]\ntrue\n[]\ntrue\ntrue\n10\n[0, 2, 4, 6]",
+  "error": ""
+ },
+ {
+  "case": "94_range_materialized",
+  "target": "cpp",
+  "code": "ok",
+  "expected": "[1, 2, 3]\ntrue\ntrue\n[1, 2, 3, 4]\n4\n1\n4\n[1, 2, 3, 4, 5]\n[5, 6, 7]\ntrue\n[3, 2, 1]\ntrue\n[]\ntrue\ntrue\n10\n[0, 2, 4, 6]",
+  "actual": "[1, 2, 3]\ntrue\ntrue\n[1, 2, 3, 4]\n4\n1\n4\n[1, 2, 3, 4, 5]\n[5, 6, 7]\ntrue\n[3, 2, 1]\ntrue\n[]\ntrue\ntrue\n10\n[0, 2, 4, 6]",
+  "error": ""
+ },
+ {
+  "case": "95_bool_distinct",
+  "target": "python",
+  "code": "ok",
+  "expected": "false\nfalse\ntrue\nfalse\ntrue\nfalse\nfalse\nfalse\ntrue\nfalse\nfalse\ntrue\nfalse\nfalse\nfalse\ntrue\nfalse\nfalse\ntrue",
+  "actual": "false\nfalse\ntrue\nfalse\ntrue\nfalse\nfalse\nfalse\ntrue\nfalse\nfalse\ntrue\nfalse\nfalse\nfalse\ntrue\nfalse\nfalse\ntrue",
+  "error": ""
+ },
+ {
+  "case": "95_bool_distinct",
+  "target": "js",
+  "code": "ok",
+  "expected": "false\nfalse\ntrue\nfalse\ntrue\nfalse\nfalse\nfalse\ntrue\nfalse\nfalse\ntrue\nfalse\nfalse\nfalse\ntrue\nfalse\nfalse\ntrue",
+  "actual": "false\nfalse\ntrue\nfalse\ntrue\nfalse\nfalse\nfalse\ntrue\nfalse\nfalse\ntrue\nfalse\nfalse\nfalse\ntrue\nfalse\nfalse\ntrue",
+  "error": ""
+ },
+ {
+  "case": "95_bool_distinct",
+  "target": "ts",
+  "code": "ok",
+  "expected": "false\nfalse\ntrue\nfalse\ntrue\nfalse\nfalse\nfalse\ntrue\nfalse\nfalse\ntrue\nfalse\nfalse\nfalse\ntrue\nfalse\nfalse\ntrue",
+  "actual": "false\nfalse\ntrue\nfalse\ntrue\nfalse\nfalse\nfalse\ntrue\nfalse\nfalse\ntrue\nfalse\nfalse\nfalse\ntrue\nfalse\nfalse\ntrue",
+  "error": ""
+ },
+ {
+  "case": "95_bool_distinct",
+  "target": "java",
+  "code": "ok",
+  "expected": "false\nfalse\ntrue\nfalse\ntrue\nfalse\nfalse\nfalse\ntrue\nfalse\nfalse\ntrue\nfalse\nfalse\nfalse\ntrue\nfalse\nfalse\ntrue",
+  "actual": "false\nfalse\ntrue\nfalse\ntrue\nfalse\nfalse\nfalse\ntrue\nfalse\nfalse\ntrue\nfalse\nfalse\nfalse\ntrue\nfalse\nfalse\ntrue",
+  "error": ""
+ },
+ {
+  "case": "95_bool_distinct",
+  "target": "rust",
+  "code": "ok",
+  "expected": "false\nfalse\ntrue\nfalse\ntrue\nfalse\nfalse\nfalse\ntrue\nfalse\nfalse\ntrue\nfalse\nfalse\nfalse\ntrue\nfalse\nfalse\ntrue",
+  "actual": "false\nfalse\ntrue\nfalse\ntrue\nfalse\nfalse\nfalse\ntrue\nfalse\nfalse\ntrue\nfalse\nfalse\nfalse\ntrue\nfalse\nfalse\ntrue",
+  "error": ""
+ },
+ {
+  "case": "95_bool_distinct",
+  "target": "c",
+  "code": "ok",
+  "expected": "false\nfalse\ntrue\nfalse\ntrue\nfalse\nfalse\nfalse\ntrue\nfalse\nfalse\ntrue\nfalse\nfalse\nfalse\ntrue\nfalse\nfalse\ntrue",
+  "actual": "false\nfalse\ntrue\nfalse\ntrue\nfalse\nfalse\nfalse\ntrue\nfalse\nfalse\ntrue\nfalse\nfalse\nfalse\ntrue\nfalse\nfalse\ntrue",
+  "error": ""
+ },
+ {
+  "case": "95_bool_distinct",
+  "target": "cpp",
+  "code": "ok",
+  "expected": "false\nfalse\ntrue\nfalse\ntrue\nfalse\nfalse\nfalse\ntrue\nfalse\nfalse\ntrue\nfalse\nfalse\nfalse\ntrue\nfalse\nfalse\ntrue",
+  "actual": "false\nfalse\ntrue\nfalse\ntrue\nfalse\nfalse\nfalse\ntrue\nfalse\nfalse\ntrue\nfalse\nfalse\nfalse\ntrue\nfalse\nfalse\ntrue",
+  "error": ""
+ },
+ {
+  "case": "96_bool_array",
+  "target": "python",
+  "code": "ok",
+  "expected": "true\ntrue\ntrue\ntrue\ntrue\nfalse\n[true, false, true]\ntrue\nfalse\ntrue\n[[true], [false, true]]\ntrue\nfalse\ntrue\n[true, false, true]\n[false]",
+  "actual": "true\ntrue\ntrue\ntrue\ntrue\nfalse\n[true, false, true]\ntrue\nfalse\ntrue\n[[true], [false, true]]\ntrue\nfalse\ntrue\n[true, false, true]\n[false]",
+  "error": ""
+ },
+ {
+  "case": "96_bool_array",
+  "target": "js",
+  "code": "ok",
+  "expected": "true\ntrue\ntrue\ntrue\ntrue\nfalse\n[true, false, true]\ntrue\nfalse\ntrue\n[[true], [false, true]]\ntrue\nfalse\ntrue\n[true, false, true]\n[false]",
+  "actual": "true\ntrue\ntrue\ntrue\ntrue\nfalse\n[true, false, true]\ntrue\nfalse\ntrue\n[[true], [false, true]]\ntrue\nfalse\ntrue\n[true, false, true]\n[false]",
+  "error": ""
+ },
+ {
+  "case": "96_bool_array",
+  "target": "ts",
+  "code": "ok",
+  "expected": "true\ntrue\ntrue\ntrue\ntrue\nfalse\n[true, false, true]\ntrue\nfalse\ntrue\n[[true], [false, true]]\ntrue\nfalse\ntrue\n[true, false, true]\n[false]",
+  "actual": "true\ntrue\ntrue\ntrue\ntrue\nfalse\n[true, false, true]\ntrue\nfalse\ntrue\n[[true], [false, true]]\ntrue\nfalse\ntrue\n[true, false, true]\n[false]",
+  "error": ""
+ },
+ {
+  "case": "96_bool_array",
+  "target": "java",
+  "code": "ok",
+  "expected": "true\ntrue\ntrue\ntrue\ntrue\nfalse\n[true, false, true]\ntrue\nfalse\ntrue\n[[true], [false, true]]\ntrue\nfalse\ntrue\n[true, false, true]\n[false]",
+  "actual": "true\ntrue\ntrue\ntrue\ntrue\nfalse\n[true, false, true]\ntrue\nfalse\ntrue\n[[true], [false, true]]\ntrue\nfalse\ntrue\n[true, false, true]\n[false]",
+  "error": ""
+ },
+ {
+  "case": "96_bool_array",
+  "target": "rust",
+  "code": "ok",
+  "expected": "true\ntrue\ntrue\ntrue\ntrue\nfalse\n[true, false, true]\ntrue\nfalse\ntrue\n[[true], [false, true]]\ntrue\nfalse\ntrue\n[true, false, true]\n[false]",
+  "actual": "true\ntrue\ntrue\ntrue\ntrue\nfalse\n[true, false, true]\ntrue\nfalse\ntrue\n[[true], [false, true]]\ntrue\nfalse\ntrue\n[true, false, true]\n[false]",
+  "error": ""
+ },
+ {
+  "case": "96_bool_array",
+  "target": "c",
+  "code": "ok",
+  "expected": "true\ntrue\ntrue\ntrue\ntrue\nfalse\n[true, false, true]\ntrue\nfalse\ntrue\n[[true], [false, true]]\ntrue\nfalse\ntrue\n[true, false, true]\n[false]",
+  "actual": "true\ntrue\ntrue\ntrue\ntrue\nfalse\n[true, false, true]\ntrue\nfalse\ntrue\n[[true], [false, true]]\ntrue\nfalse\ntrue\n[true, false, true]\n[false]",
+  "error": ""
+ },
+ {
+  "case": "96_bool_array",
+  "target": "cpp",
+  "code": "ok",
+  "expected": "true\ntrue\ntrue\ntrue\ntrue\nfalse\n[true, false, true]\ntrue\nfalse\ntrue\n[[true], [false, true]]\ntrue\nfalse\ntrue\n[true, false, true]\n[false]",
+  "actual": "true\ntrue\ntrue\ntrue\ntrue\nfalse\n[true, false, true]\ntrue\nfalse\ntrue\n[[true], [false, true]]\ntrue\nfalse\ntrue\n[true, false, true]\n[false]",
+  "error": ""
+ },
+ {
+  "case": "97_cross_numeric_equality",
+  "target": "python",
+  "code": "ok",
+  "expected": "true\ntrue\nfalse\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\nfalse\ntrue\ntrue\ntrue\ntrue",
+  "actual": "true\ntrue\nfalse\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\nfalse\ntrue\ntrue\ntrue\ntrue",
+  "error": ""
+ },
+ {
+  "case": "97_cross_numeric_equality",
+  "target": "js",
+  "code": "ok",
+  "expected": "true\ntrue\nfalse\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\nfalse\ntrue\ntrue\ntrue\ntrue",
+  "actual": "true\ntrue\nfalse\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\nfalse\ntrue\ntrue\ntrue\ntrue",
+  "error": ""
+ },
+ {
+  "case": "97_cross_numeric_equality",
+  "target": "ts",
+  "code": "ok",
+  "expected": "true\ntrue\nfalse\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\nfalse\ntrue\ntrue\ntrue\ntrue",
+  "actual": "true\ntrue\nfalse\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\nfalse\ntrue\ntrue\ntrue\ntrue",
+  "error": ""
+ },
+ {
+  "case": "97_cross_numeric_equality",
+  "target": "java",
+  "code": "ok",
+  "expected": "true\ntrue\nfalse\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\nfalse\ntrue\ntrue\ntrue\ntrue",
+  "actual": "true\ntrue\nfalse\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\nfalse\ntrue\ntrue\ntrue\ntrue",
+  "error": ""
+ },
+ {
+  "case": "97_cross_numeric_equality",
+  "target": "rust",
+  "code": "ok",
+  "expected": "true\ntrue\nfalse\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\nfalse\ntrue\ntrue\ntrue\ntrue",
+  "actual": "true\ntrue\nfalse\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\nfalse\ntrue\ntrue\ntrue\ntrue",
+  "error": ""
+ },
+ {
+  "case": "97_cross_numeric_equality",
+  "target": "c",
+  "code": "ok",
+  "expected": "true\ntrue\nfalse\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\nfalse\ntrue\ntrue\ntrue\ntrue",
+  "actual": "true\ntrue\nfalse\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\nfalse\ntrue\ntrue\ntrue\ntrue",
+  "error": ""
+ },
+ {
+  "case": "97_cross_numeric_equality",
+  "target": "cpp",
+  "code": "ok",
+  "expected": "true\ntrue\nfalse\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\nfalse\ntrue\ntrue\ntrue\ntrue",
+  "actual": "true\ntrue\nfalse\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\nfalse\ntrue\ntrue\ntrue\ntrue",
+  "error": ""
+ },
+ {
+  "case": "98_range_extremes",
+  "target": "python",
+  "code": "ok",
+  "expected": "[0, -9223372036854775808]\n[5, -9223372036854775803]\n[9223372036854775807]\n[0, 9223372036854775807]\n[1]\n[-9223372036854775808, -1, 9223372036854775806]\n[9223372036854775807, 0, -9223372036854775807]\n[]\n[]\n[2]\n[10, 7, 4, 1]\n[-9223372036854775808]\n[9223372036854775807]\n0\n-9223372036854775808",
+  "actual": "[0, -9223372036854775808]\n[5, -9223372036854775803]\n[9223372036854775807]\n[0, 9223372036854775807]\n[1]\n[-9223372036854775808, -1, 9223372036854775806]\n[9223372036854775807, 0, -9223372036854775807]\n[]\n[]\n[2]\n[10, 7, 4, 1]\n[-9223372036854775808]\n[9223372036854775807]\n0\n-9223372036854775808",
+  "error": ""
+ },
+ {
+  "case": "98_range_extremes",
+  "target": "js",
+  "code": "n/a",
   "expected": "",
   "actual": "",
+  "error": ""
+ },
+ {
+  "case": "98_range_extremes",
+  "target": "ts",
+  "code": "n/a",
+  "expected": "",
+  "actual": "",
+  "error": ""
+ },
+ {
+  "case": "98_range_extremes",
+  "target": "java",
+  "code": "ok",
+  "expected": "[0, -9223372036854775808]\n[5, -9223372036854775803]\n[9223372036854775807]\n[0, 9223372036854775807]\n[1]\n[-9223372036854775808, -1, 9223372036854775806]\n[9223372036854775807, 0, -9223372036854775807]\n[]\n[]\n[2]\n[10, 7, 4, 1]\n[-9223372036854775808]\n[9223372036854775807]\n0\n-9223372036854775808",
+  "actual": "[0, -9223372036854775808]\n[5, -9223372036854775803]\n[9223372036854775807]\n[0, 9223372036854775807]\n[1]\n[-9223372036854775808, -1, 9223372036854775806]\n[9223372036854775807, 0, -9223372036854775807]\n[]\n[]\n[2]\n[10, 7, 4, 1]\n[-9223372036854775808]\n[9223372036854775807]\n0\n-9223372036854775808",
+  "error": ""
+ },
+ {
+  "case": "98_range_extremes",
+  "target": "rust",
+  "code": "ok",
+  "expected": "[0, -9223372036854775808]\n[5, -9223372036854775803]\n[9223372036854775807]\n[0, 9223372036854775807]\n[1]\n[-9223372036854775808, -1, 9223372036854775806]\n[9223372036854775807, 0, -9223372036854775807]\n[]\n[]\n[2]\n[10, 7, 4, 1]\n[-9223372036854775808]\n[9223372036854775807]\n0\n-9223372036854775808",
+  "actual": "[0, -9223372036854775808]\n[5, -9223372036854775803]\n[9223372036854775807]\n[0, 9223372036854775807]\n[1]\n[-9223372036854775808, -1, 9223372036854775806]\n[9223372036854775807, 0, -9223372036854775807]\n[]\n[]\n[2]\n[10, 7, 4, 1]\n[-9223372036854775808]\n[9223372036854775807]\n0\n-9223372036854775808",
+  "error": ""
+ },
+ {
+  "case": "98_range_extremes",
+  "target": "c",
+  "code": "ok",
+  "expected": "[0, -9223372036854775808]\n[5, -9223372036854775803]\n[9223372036854775807]\n[0, 9223372036854775807]\n[1]\n[-9223372036854775808, -1, 9223372036854775806]\n[9223372036854775807, 0, -9223372036854775807]\n[]\n[]\n[2]\n[10, 7, 4, 1]\n[-9223372036854775808]\n[9223372036854775807]\n0\n-9223372036854775808",
+  "actual": "[0, -9223372036854775808]\n[5, -9223372036854775803]\n[9223372036854775807]\n[0, 9223372036854775807]\n[1]\n[-9223372036854775808, -1, 9223372036854775806]\n[9223372036854775807, 0, -9223372036854775807]\n[]\n[]\n[2]\n[10, 7, 4, 1]\n[-9223372036854775808]\n[9223372036854775807]\n0\n-9223372036854775808",
+  "error": ""
+ },
+ {
+  "case": "98_range_extremes",
+  "target": "cpp",
+  "code": "ok",
+  "expected": "[0, -9223372036854775808]\n[5, -9223372036854775803]\n[9223372036854775807]\n[0, 9223372036854775807]\n[1]\n[-9223372036854775808, -1, 9223372036854775806]\n[9223372036854775807, 0, -9223372036854775807]\n[]\n[]\n[2]\n[10, 7, 4, 1]\n[-9223372036854775808]\n[9223372036854775807]\n0\n-9223372036854775808",
+  "actual": "[0, -9223372036854775808]\n[5, -9223372036854775803]\n[9223372036854775807]\n[0, 9223372036854775807]\n[1]\n[-9223372036854775808, -1, 9223372036854775806]\n[9223372036854775807, 0, -9223372036854775807]\n[]\n[]\n[2]\n[10, 7, 4, 1]\n[-9223372036854775808]\n[9223372036854775807]\n0\n-9223372036854775808",
+  "error": ""
+ },
+ {
+  "case": "99_nested_class_equality",
+  "target": "python",
+  "code": "ok",
+  "expected": "false\ntrue\ntrue\nfalse\ntrue\nfalse\ntrue\nfalse\ntrue\nfalse\ntrue\ntrue\ntrue\nfalse",
+  "actual": "false\ntrue\ntrue\nfalse\ntrue\nfalse\ntrue\nfalse\ntrue\nfalse\ntrue\ntrue\ntrue\nfalse",
+  "error": ""
+ },
+ {
+  "case": "99_nested_class_equality",
+  "target": "js",
+  "code": "ok",
+  "expected": "false\ntrue\ntrue\nfalse\ntrue\nfalse\ntrue\nfalse\ntrue\nfalse\ntrue\ntrue\ntrue\nfalse",
+  "actual": "false\ntrue\ntrue\nfalse\ntrue\nfalse\ntrue\nfalse\ntrue\nfalse\ntrue\ntrue\ntrue\nfalse",
+  "error": ""
+ },
+ {
+  "case": "99_nested_class_equality",
+  "target": "ts",
+  "code": "ok",
+  "expected": "false\ntrue\ntrue\nfalse\ntrue\nfalse\ntrue\nfalse\ntrue\nfalse\ntrue\ntrue\ntrue\nfalse",
+  "actual": "false\ntrue\ntrue\nfalse\ntrue\nfalse\ntrue\nfalse\ntrue\nfalse\ntrue\ntrue\ntrue\nfalse",
+  "error": ""
+ },
+ {
+  "case": "99_nested_class_equality",
+  "target": "java",
+  "code": "ok",
+  "expected": "false\ntrue\ntrue\nfalse\ntrue\nfalse\ntrue\nfalse\ntrue\nfalse\ntrue\ntrue\ntrue\nfalse",
+  "actual": "false\ntrue\ntrue\nfalse\ntrue\nfalse\ntrue\nfalse\ntrue\nfalse\ntrue\ntrue\ntrue\nfalse",
+  "error": ""
+ },
+ {
+  "case": "99_nested_class_equality",
+  "target": "rust",
+  "code": "ok",
+  "expected": "false\ntrue\ntrue\nfalse\ntrue\nfalse\ntrue\nfalse\ntrue\nfalse\ntrue\ntrue\ntrue\nfalse",
+  "actual": "false\ntrue\ntrue\nfalse\ntrue\nfalse\ntrue\nfalse\ntrue\nfalse\ntrue\ntrue\ntrue\nfalse",
+  "error": ""
+ },
+ {
+  "case": "99_nested_class_equality",
+  "target": "c",
+  "code": "ok",
+  "expected": "false\ntrue\ntrue\nfalse\ntrue\nfalse\ntrue\nfalse\ntrue\nfalse\ntrue\ntrue\ntrue\nfalse",
+  "actual": "false\ntrue\ntrue\nfalse\ntrue\nfalse\ntrue\nfalse\ntrue\nfalse\ntrue\ntrue\ntrue\nfalse",
+  "error": ""
+ },
+ {
+  "case": "99_nested_class_equality",
+  "target": "cpp",
+  "code": "ok",
+  "expected": "false\ntrue\ntrue\nfalse\ntrue\nfalse\ntrue\nfalse\ntrue\nfalse\ntrue\ntrue\ntrue\nfalse",
+  "actual": "false\ntrue\ntrue\nfalse\ntrue\nfalse\ntrue\nfalse\ntrue\nfalse\ntrue\ntrue\ntrue\nfalse",
   "error": ""
  }
 ]

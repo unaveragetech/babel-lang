@@ -7,9 +7,9 @@ from pathlib import Path
 ROOT_DIR = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT_DIR))
 
-from babel_interpreter import BabelInterpreter
+from unilingua_interpreter import UnilinguaInterpreter
 
-_spec = importlib.util.spec_from_file_location("babel_fuzz", ROOT_DIR / "tools" / "fuzz.py")
+_spec = importlib.util.spec_from_file_location("unilingua_fuzz", ROOT_DIR / "tools" / "fuzz.py")
 fuzz = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(fuzz)
 
@@ -30,7 +30,7 @@ def test_generator_covers_functions_and_classes():
 
 
 def test_generated_programs_are_strict_clean_and_run():
-    interp = BabelInterpreter()
+    interp = UnilinguaInterpreter()
     for seed in range(60):
         source = fuzz.Program(seed).source()
         assert interp.check(source, strict=True) == [], (seed, source)

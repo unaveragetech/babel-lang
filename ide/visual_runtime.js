@@ -1,19 +1,19 @@
 /**
- * Visual Runtime Compiler for Babel
- * Shows side-by-side execution of Babel source and target (e.g. Python) code,
+ * Visual Runtime Compiler for Unilingua
+ * Shows side-by-side execution of Unilingua source and target (e.g. Python) code,
  * with a pointer for each, and output for each step.
  *
  * Usage:
- *   visualRuntime(babelLines, targetLines, { runStepCallback, outputCallback });
+ *   visualRuntime(unilinguaLines, targetLines, { runStepCallback, outputCallback });
  */
 
 class VisualRuntime {
-    constructor(babelLines, targetLines, options = {}) {
-        this.babelLines = babelLines;
+    constructor(unilinguaLines, targetLines, options = {}) {
+        this.unilinguaLines = unilinguaLines;
         this.targetLines = targetLines;
-        this.babelPointer = 0;
+        this.unilinguaPointer = 0;
         this.targetPointer = 0;
-        this.babelOutput = [];
+        this.unilinguaOutput = [];
         this.targetOutput = [];
         this.runStepCallback = options.runStepCallback || (() => {});
         this.outputCallback = options.outputCallback || (() => {});
@@ -21,9 +21,9 @@ class VisualRuntime {
     }
 
     reset() {
-        this.babelPointer = 0;
+        this.unilinguaPointer = 0;
         this.targetPointer = 0;
-        this.babelOutput = [];
+        this.unilinguaOutput = [];
         this.targetOutput = [];
         this.running = false;
         this.runStepCallback(this.getState());
@@ -31,24 +31,24 @@ class VisualRuntime {
 
     getState() {
         return {
-            babelPointer: this.babelPointer,
+            unilinguaPointer: this.unilinguaPointer,
             targetPointer: this.targetPointer,
-            babelOutput: [...this.babelOutput],
+            unilinguaOutput: [...this.unilinguaOutput],
             targetOutput: [...this.targetOutput],
-            babelLines: this.babelLines,
+            unilinguaLines: this.unilinguaLines,
             targetLines: this.targetLines
         };
     }
 
     async runStep() {
-        if (this.babelPointer < this.babelLines.length) {
-            // Simulate Babel execution (just echo the line for now)
-            let line = this.babelLines[this.babelPointer];
+        if (this.unilinguaPointer < this.unilinguaLines.length) {
+            // Simulate Unilingua execution (just echo the line for now)
+            let line = this.unilinguaLines[this.unilinguaPointer];
             if (line.trim().startsWith("PRINT")) {
                 let msg = line.replace(/^PRINT\s*/, "");
-                this.babelOutput.push(msg);
+                this.unilinguaOutput.push(msg);
             }
-            this.babelPointer++;
+            this.unilinguaPointer++;
         }
         if (this.targetPointer < this.targetLines.length) {
             // Simulate Python execution (just echo the line for now)
@@ -65,7 +65,7 @@ class VisualRuntime {
     async runAll(delay = 500) {
         this.running = true;
         while (
-            (this.babelPointer < this.babelLines.length ||
+            (this.unilinguaPointer < this.unilinguaLines.length ||
                 this.targetPointer < this.targetLines.length) &&
             this.running
         ) {
@@ -94,17 +94,17 @@ function parsePreviewValue(expr) {
     return value;
 }
 
-// UI integration for IDE (assumes you have #babel-code, #target-code, #babel-output, #target-output, #step-btn, #run-btn)
-function setupVisualRuntimeUI(babelLines, targetLines) {
-    const vr = new VisualRuntime(babelLines, targetLines, {
+// UI integration for IDE (assumes you have #unilingua-code, #target-code, #unilingua-output, #target-output, #step-btn, #run-btn)
+function setupVisualRuntimeUI(unilinguaLines, targetLines) {
+    const vr = new VisualRuntime(unilinguaLines, targetLines, {
         runStepCallback: updateUI
     });
 
     function updateUI(state) {
         // Highlight pointers
-        let babelHtml = state.babelLines
+        let unilinguaHtml = state.unilinguaLines
             .map((l, i) =>
-                i === state.babelPointer
+                i === state.unilinguaPointer
                     ? `<span class="pointer">> </span><span class="current">${l}</span>`
                     : `<span class="spacer">&nbsp;&nbsp;</span>${l}`
             )
@@ -116,9 +116,9 @@ function setupVisualRuntimeUI(babelLines, targetLines) {
                     : `<span class="spacer">&nbsp;&nbsp;</span>${l}`
             )
             .join("<br>");
-        document.getElementById("babel-code").innerHTML = babelHtml;
+        document.getElementById("unilingua-code").innerHTML = unilinguaHtml;
         document.getElementById("target-code").innerHTML = targetHtml;
-        document.getElementById("babel-output").innerText = state.babelOutput.join("\n");
+        document.getElementById("unilingua-output").innerText = state.unilinguaOutput.join("\n");
         document.getElementById("target-output").innerText = state.targetOutput.join("\n");
     }
 

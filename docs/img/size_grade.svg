@@ -8,7 +8,7 @@
 <text x="100" y="121" font-size="13" text-anchor="end" fill="#111827" font-weight="400">JavaScript</text>
 <rect x="110" y="107" width="277" height="22" rx="4" fill="#9ca3af"/>
 <text x="395" y="123" font-size="12" fill="#374151">194</text>
-<text x="100" y="155" font-size="13" text-anchor="end" fill="#111827" font-weight="600">Babel</text>
+<text x="100" y="155" font-size="13" text-anchor="end" fill="#111827" font-weight="600">Unilingua</text>
 <rect x="110" y="141" width="286" height="22" rx="4" fill="#6d28d9"/>
 <text x="404" y="157" font-size="12" fill="#374151">200</text>
 <text x="100" y="189" font-size="13" text-anchor="end" fill="#111827" font-weight="400">Rust</text>
