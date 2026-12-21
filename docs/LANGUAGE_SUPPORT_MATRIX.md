@@ -1,19 +1,19 @@
 # Babel Language Support Matrix
 
 What each target supports, as measured by the conformance suite
-(`tests/conformance/`, 75 programs; see [CONFORMANCE_GAPS.md](CONFORMANCE_GAPS.md)
+(`tests/conformance/`, 76 programs; see [CONFORMANCE_GAPS.md](CONFORMANCE_GAPS.md)
 for the per-case matrix). Every case must print exactly what the reference
 interpreter prints.
 
 | Target | Conformance | Notes |
 |---|---|---|
-| Python | 75 / 75 | Also the only target with `IMPORT`, pointers, slices and dictionaries |
-| JavaScript | 72 / 72 | 3 Python-only cases skipped |
-| TypeScript | 72 / 72 | Compiled with `tsc --strict` in CI |
-| Java | 72 / 72 | |
-| Rust | 72 / 72 | |
-| C | 72 / 72 | Also run under ASan/UBSan in CI |
-| C++ | 72 / 72 | Also run under ASan/UBSan in CI |
+| Python | 76 / 76 | Also the only target with `IMPORT`, pointers, slices and dictionaries |
+| JavaScript | 73 / 73 | 3 Python-only cases skipped |
+| TypeScript | 73 / 73 | Compiled with `tsc --strict` in CI |
+| Java | 73 / 73 | |
+| Rust | 73 / 73 | |
+| C | 73 / 73 | Also run under ASan/UBSan in CI |
+| C++ | 73 / 73 | Also run under ASan/UBSan in CI |
 
 ## Supported on every target
 

@@ -4198,5 +4198,61 @@
   "expected": "[1, 8, 9]",
   "actual": "[1, 8, 9]",
   "error": ""
+ },
+ {
+  "case": "76_loop_bound_reads_mutated_list",
+  "target": "python",
+  "code": "ok",
+  "expected": "[11, 12, 13]\n[22, 24, 26]",
+  "actual": "[11, 12, 13]\n[22, 24, 26]",
+  "error": ""
+ },
+ {
+  "case": "76_loop_bound_reads_mutated_list",
+  "target": "js",
+  "code": "ok",
+  "expected": "[11, 12, 13]\n[22, 24, 26]",
+  "actual": "[11, 12, 13]\n[22, 24, 26]",
+  "error": ""
+ },
+ {
+  "case": "76_loop_bound_reads_mutated_list",
+  "target": "ts",
+  "code": "ok",
+  "expected": "[11, 12, 13]\n[22, 24, 26]",
+  "actual": "[11, 12, 13]\n[22, 24, 26]",
+  "error": ""
+ },
+ {
+  "case": "76_loop_bound_reads_mutated_list",
+  "target": "java",
+  "code": "ok",
+  "expected": "[11, 12, 13]\n[22, 24, 26]",
+  "actual": "[11, 12, 13]\n[22, 24, 26]",
+  "error": ""
+ },
+ {
+  "case": "76_loop_bound_reads_mutated_list",
+  "target": "rust",
+  "code": "ok",
+  "expected": "[11, 12, 13]\n[22, 24, 26]",
+  "actual": "[11, 12, 13]\n[22, 24, 26]",
+  "error": ""
+ },
+ {
+  "case": "76_loop_bound_reads_mutated_list",
+  "target": "c",
+  "code": "ok",
+  "expected": "[11, 12, 13]\n[22, 24, 26]",
+  "actual": "[11, 12, 13]\n[22, 24, 26]",
+  "error": ""
+ },
+ {
+  "case": "76_loop_bound_reads_mutated_list",
+  "target": "cpp",
+  "code": "ok",
+  "expected": "[11, 12, 13]\n[22, 24, 26]",
+  "actual": "[11, 12, 13]\n[22, 24, 26]",
+  "error": ""
  }
 ]

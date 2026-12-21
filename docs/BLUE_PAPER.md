@@ -109,7 +109,7 @@ repeat 3 times        (a counted loop you don't have to name)
 
 **Newcomer:** Who is right when they disagree?
 
-**Builder:** The interpreter. It is the definition. A target that disagrees has a bug. There are 75 small programs in the conformance suite, plus a generator that writes random ones (`python tools/fuzz.py`) and compares all seven routes.
+**Builder:** The interpreter. It is the definition. A target that disagrees has a bug. There are 76 small programs in the conformance suite, plus a generator that writes random ones (`python tools/fuzz.py`) and compares all seven routes.
 
 ## 5. "Are lists copied when I pass them around?"
 

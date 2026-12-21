@@ -324,6 +324,15 @@ class RustEmitter(Emitter):
         if parts:
             start, end, step = parts
             lo, hi = self.expr(start), self.expr(end)
+            if "borrow" in lo or "borrow" in hi:
+                # A borrow temporary in the range expression would live for
+                # the whole loop and panic when the body mutates the list
+                # (for i in 0 to LENGTH OF xs - 1 / SET xs[i] TO ...).
+                # Bind the bounds first so the borrow ends before the loop.
+                lo_name, hi_name = self.tmp("lo"), self.tmp("hi")
+                self.w(f"let {lo_name} = {lo};")
+                self.w(f"let {hi_name} = {hi};")
+                lo, hi = lo_name, hi_name
             if step > 0:
                 seq = f"({lo}..={hi})" + (f".step_by({step})" if step != 1 else "")
             else:

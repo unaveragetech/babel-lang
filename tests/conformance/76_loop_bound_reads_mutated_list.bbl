@@ -1,0 +1,10 @@
+COMMENT Loop bound reads the list the body mutates (Rust RefCell borrow scope)
+function bump(ys: array[int], d)
+    for i in 0 to LENGTH OF ys - 1
+        SET ys[i] TO ys[i] + d
+xs = [1, 2, 3]
+bump(xs, 10)
+print xs
+for i in 0 to LENGTH OF xs - 1
+    SET xs[i] TO xs[i] * 2
+print xs
