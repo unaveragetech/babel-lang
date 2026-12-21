@@ -1,18 +1,17 @@
-<p align="center"><img src="docs/img/banner.svg" alt="Unilingua: a programming language you can read out loud" width="100%"></p>
+# Unilingua
 
-<p align="center">
-<a href="https://github.com/unaveragetech/unilingua/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/unaveragetech/unilingua/actions/workflows/ci.yml/badge.svg"></a>
-<img alt="Version 0.6.0" src="https://img.shields.io/badge/version-0.6.0-7c3aed">
-<img alt="7 targets" src="https://img.shields.io/badge/compiles%20to-7%20languages-2563eb">
-<img alt="Conformance 671/671" src="https://img.shields.io/badge/conformance-671%2F671-16a34a">
-<a href="LICENSE"><img alt="License SDUC 1.1" src="https://img.shields.io/badge/license-SDUC%201.1-6d28d9"></a>
-</p>
+I'm Jesse. I built this because I kept writing the same small program in
+different languages and getting slightly different answers each time.
+`10 / 4` is `2` in one place and `2.5` in another. `-7 % 3` depends on
+who you ask. In Python, `True == 1`. None of these are bugs, exactly.
+They're just seven languages quietly disagreeing about what the symbols
+mean, and you find out when something breaks.
 
-# Write the idea once. Run it in seven languages.
-
-**Unilingua is a programming language you can read out loud** — then translate into real **Python · JavaScript · TypeScript · Java · Rust · C · C++** that behaves the same in all of them.
-
-No semicolons to forget. No braces to match. No ceremony before you can print "hello".
+Unilingua is my attempt at a truce. You write a program once, in syntax
+that's close to plain English, and it can run in my interpreter or get
+translated into Python, JavaScript, TypeScript, Java, Rust, C, or C++.
+The point isn't the translation. The point is that all of them have to
+give the same answer, including when the answer is an error.
 
 ```unilingua
 function grade(score: int) -> string
@@ -26,92 +25,11 @@ function grade(score: int) -> string
 for each s in [95, 82, 40]
     print s + " -> " + grade(s)
 ```
-```
-95 -> A
-82 -> B
-40 -> Keep going
-```
 
-> Renamed in 0.6.0 from Babel Lang (it collided with the JavaScript Babel compiler). `.uni` is the extension; legacy `.bbl` still works. See [CHANGELOG](CHANGELOG.md).
+![The same program run in the interpreter, as JavaScript, and as Rust](docs/img/terminal.png)
 
----
-
-## Try it in 60 seconds
-
-Needs Python 3.11+.
-
-```bash
-pip install "unilingua @ git+https://github.com/unaveragetech/unilingua"
-unilingua --version
-```
-
-`hello.uni`:
-```unilingua
-for each name in ["Ada", "Grace", "Alan"]
-    print "Hello, " + name + "!"
-```
-
-```bash
-unilingua run hello.uni           # run it
-unilingua check hello.uni         # check for mistakes (--strict for more)
-unilingua hello.uni js            # translate to JavaScript and run that
-unilingua hello.uni rust          # ...or python / ts / java / c / cpp
-unilingua hello.uni c -o hello.c  # keep the generated program
-unilingua ide                     # browser editor (pip install "unilingua[ide] @ git+https://github.com/unaveragetech/unilingua")
-unilingua setup                   # fetch missing compilers, SHA-256 verified, nothing system-wide
-```
-
----
-
-## Why it feels different
-
-| You write | Unilingua guarantees |
-|---|---|
-| `10 / 4` | `2.5`, always — never a surprise `2` |
-| `"Total: " + 5` | `"Total: 5"` — plus joins text, adds numbers |
-| `-7 % 3` | `2`, the way a clock works |
-| `3 ** 34` | `16677181699666569`, exact — overflow is an error, not a rounding |
-| `x: int = 1.5` | rejected everywhere: assignment, call, return, append |
-| a list passed to a function | the function works on *your* list, not a secret copy |
-| a mistake | the **same error on every target** — no silent wrong answers |
-
-Keywords ignore case (`print` = `PRINT`), indentation closes blocks, and the spelled-out style (`DEFINE … END FUNCTION`) works too, mixed freely.
-
-![Source size comparison](docs/img/size_sum.svg)
-
-About as short as Python and JavaScript, roughly half the size of Java or C — and the real saving is what you don't have to remember: wrappers, casts, format codes, memory. [Full side-by-side →](docs/SYNTAX_COMPARED.md)
-
----
-
-## One meaning, many languages — enforced, not promised
-
-Most "compile to X" tools give you a rough translation and wish you luck. Unilingua keeps one reference answer — its own interpreter — and holds every target to it on every push.
-
-![Conformance matrix](docs/img/conformance.svg)
-
-![How parity is enforced](docs/img/architecture.svg)
-
-![Conformance growth](docs/img/growth.svg)
-
-Division, text joining, negative remainders, list printing, shared objects, error behaviour — all of it, plus a fuzzer that generates random programs and holds every target to the same answer. Verification **fails closed**: a missing compiler or skipped check is a failure, not a pass.
-
-The same `grade` function, translated for you (types inferred — you only write them where they help you read):
-
-<table><tr><th>JavaScript</th><th>Rust</th></tr><tr><td>
-
-```js
-function grade(score) {
-    if ((score >= 90)) {
-        return "A";
-    } else if ((score >= 80)) {
-        return "B";
-    } else {
-        return "Keep going";
-    }
-}
-```
-
-</td><td>
+That screenshot is a real run. The Rust version is the interesting one
+to me, because nobody writes Rust like this on purpose:
 
 ```rust
 fn grade(mut score: i64) -> String {
@@ -122,51 +40,137 @@ fn grade(mut score: i64) -> String {
     } else {
         return String::from("Keep going");
     }
+    panic!("function `grade` ended without RETURN");
 }
 ```
 
-</td></tr></table>
+It's ugly and it's correct, and I'd rather have that trade than the
+other way around. (There's a runtime prelude above it that handles
+printing lists and sharing objects. Generated code is not the product.
+The agreement between targets is the product.)
 
----
+## Try it
+
+You need Python 3.11 or newer. It's not on PyPI yet, so install from
+GitHub:
+
+```bash
+pip install "unilingua @ git+https://github.com/unaveragetech/unilingua"
+```
+
+Save the `grade` program above as `grades.uni`, then:
+
+```bash
+unilingua run grades.uni
+unilingua grades.uni rust
+```
+
+Other things worth poking:
+
+```bash
+unilingua check hello.uni        # look for mistakes (--strict for more)
+unilingua hello.uni js           # translate to JavaScript and run that
+unilingua hello.uni c -o hello.c # keep the generated C
+unilingua setup                  # fetch missing compilers, checksum-verified
+unilingua ide                    # browser editor (needs the [ide] extra)
+```
+
+Targets are `python js ts java rust c cpp`. If a compiler is missing,
+the conformance check fails instead of quietly skipping. I learned that
+one the hard way: an early version reported green while a stale
+executable from a previous build did all the passing.
+
+## How I know the targets agree
+
+Mostly, I don't trust myself, so there's a machine that checks. The
+interpreter is the reference. A conformance suite of small programs
+(99 of them at 0.6.0) runs on every target and diffs the output, which
+comes to 671 checks. A fuzzer generates random programs and does the
+same. CI runs all of it on every push, with sanitizers on the C and C++
+output.
+
+On top of that, I ran six rounds of outside expert review. I would
+bundle the whole repo, hand it over, and get back a list of ways it was
+wrong. Every round came back "conditional pass," which is a polite way
+of saying *not yet*. Some of what those rounds caught:
+
+- `true == 1` was `true` on some targets, because Python and JavaScript
+  both think that's fine. Booleans are their own type now, everywhere,
+  and bool arithmetic is an error instead of a party trick.
+- JavaScript numbers stop being exact past 2^53 − 1, so a big integer
+  literal would silently round. Now the JS and TS targets refuse those
+  literals out loud. A loud refusal beats a quiet wrong answer.
+- Equality between lists of different numeric types, `RANGE` used as a
+  value, dynamic range bounds at 64-bit extremes. The kind of edge you
+  only find when someone is being paid in spite to look for it.
+
+The findings got fixed and added to the suite, so the suite is partly a
+museum of my mistakes. That's fine. That's what it's for.
+
+## The language, briefly
+
+Keywords don't care about case. Indentation closes blocks. There's also
+a spelled-out style (`DEFINE ... END FUNCTION`) if you prefer your code
+to look like it was written in 1985, and you can mix the two. Types are
+optional most of the time; write them where they help a reader. When you
+do write one, it's checked everywhere, so `x: int = 1.5` is rejected on
+assignment, on a call, on return, and on append. Lists are shared, so a
+function that receives your list is working on your list, not a copy it
+made behind your back.
+
+Division always gives a decimal. Remainder follows the clock, so
+`-7 % 3` is `2`. Integer powers are exact and overflow is an error.
+`+` adds numbers and joins text. If any of that sounds like a decision
+you'd argue with, good, it's a decision, and it's written down in the
+[language reference](docs/UNILINGUA_LANGUAGE.md) instead of being
+whatever the host language felt like doing that day.
 
 ## Honest limits
 
-Unilingua is young (0.6.0) and aimed at small, clear programs — not big systems. Six expert review rounds, all conditional passes; findings get fixed, not hidden.
+This is version 0.6.0 and it's aimed at small, clear programs. I would
+not build a bank on it.
 
-- `IMPORT`, pointers, slices and dictionaries run only in the interpreter and Python target.
-- Functions can read globals but not change them (return the new value).
-- JavaScript/TypeScript numbers are exact only to ±(2^53 − 1); Unilingua refuses bigger literals there instead of rounding.
-- Not on PyPI yet — install from GitHub as above.
-- License is SDUC 1.1, source-available, not OSI open source.
+- `IMPORT`, pointers, slices, and dictionaries only run in the
+  interpreter and the Python target.
+- Functions can read globals but can't change them. Return the new
+  value.
+- JavaScript and TypeScript numbers are exact only to ±(2^53 − 1).
+  Bigger literals get refused there, as mentioned above.
+- Not on PyPI yet.
+- The license is SDUC 1.1, source-available. It is not OSI open
+  source, and I'd rather say that plainly than let you find out later.
 
----
+It used to be called Babel Lang. That name collided with the JavaScript
+Babel compiler and made the project invisible in search, so 0.6.0
+renamed it. Old `.bbl` files still run.
 
-## Go deeper
+## Where to read more
 
-| Want | Read |
-|---|---|
-| The story, edges included | [Blue Paper](docs/BLUE_PAPER.md) |
-| Why it's shaped this way | [Why Unilingua](docs/WHY_UNILINGUA.md) |
-| Side by side with other languages | [Syntax compared](docs/SYNTAX_COMPARED.md) |
-| How translation works | [How Unilingua works](docs/HOW_UNILINGUA_WORKS.md) |
-| Learn it step by step | [User guide](docs/UNILINGUA_USER_GUIDE.md) |
-| Every keyword | [Language reference](docs/UNILINGUA_LANGUAGE.md) |
-| What each target supports | [Support matrix](docs/LANGUAGE_SUPPORT_MATRIX.md) |
-| Real programs | [Examples](examples/README.md) · [Showcase](showcase/README.md) |
+- [Blue Paper](docs/BLUE_PAPER.md) is the long version of this page,
+  edges included.
+- [User guide](docs/UNILINGUA_USER_GUIDE.md) teaches it step by step.
+- [Syntax compared](docs/SYNTAX_COMPARED.md) puts it next to other
+  languages.
+- [Support matrix](docs/LANGUAGE_SUPPORT_MATRIX.md) says what each
+  target can and can't do.
+- [Examples](examples/README.md) and the [showcase](showcase/README.md)
+  are real programs.
 
-## Run the tests
+## Tests
 
 ```bash
 pip install -e ".[dev]"
 python -m pytest tests -q --ignore=tests/test_conformance.py
-python tools/conformance.py     # the 671-check matrix
-python tools/fuzz.py --count 60 # random programs, every target
+python tools/conformance.py
+python tools/fuzz.py --count 60
 ```
 
-## Contributing
-
-Write a small `.uni` program that surprises you and add it to `tests/conformance/`. If any language disagrees with the interpreter, the tool shows you exactly where.
+If you write a small `.uni` program that surprises you, add it to
+`tests/conformance/`. If a target disagrees with the interpreter, the
+tool shows you where. That's the most useful contribution there is.
 
 ## License
 
-[SDUC License v1.1](LICENSE): free for personal, educational, open-source and small non-commercial use; attribution required for commercial use.
+[SDUC License v1.1](LICENSE): free for personal, educational,
+open-source, and small non-commercial use; attribution required for
+commercial use.
