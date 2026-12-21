@@ -5,7 +5,8 @@
 <p align="center">
   <a href="https://github.com/unaveragetech/babel-lang/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/unaveragetech/babel-lang/actions/workflows/ci.yml/badge.svg"></a>
   <a href="LICENSE"><img alt="License: SDUC 1.1" src="https://img.shields.io/badge/license-SDUC%201.1-6d28d9"></a>
-  <img alt="Python 3" src="https://img.shields.io/badge/runs%20on-Python%203-3776ab?logo=python&logoColor=white">
+  <img alt="Version 0.1.0" src="https://img.shields.io/badge/version-0.1.0-7c3aed">
+  <img alt="Python 3.11+" src="https://img.shields.io/badge/runs%20on-Python%203.11%2B-3776ab?logo=python&logoColor=white">
   <img alt="7 targets" src="https://img.shields.io/badge/compiles%20to-7%20languages-2563eb">
   <img alt="Conformance 72/72" src="https://img.shields.io/badge/conformance-72%2F72%20per%20target-16a34a">
   <img alt="Syntax: English-like" src="https://img.shields.io/badge/syntax-English--like-f59e0b">
@@ -57,24 +58,32 @@ It is a language for learning, for sketching ideas, and for anyone who has ever 
 
 ## Try it in 60 seconds
 
-You only need Python 3.
+You only need Python 3.11+. One install, one command:
 
-```powershell
-git clone https://github.com/unaveragetech/babel-lang.git
-cd babel-lang
-python babel_interpreter.py examples/01_hello.bbl run
+```bash
+pip install "babel-lang @ git+https://github.com/unaveragetech/babel-lang"
+babel --version
 ```
 
-Run any program, or turn it into another language:
+Write `hello.bbl`:
 
-```powershell
-python babel_interpreter.py examples/04_grades.bbl run      # just run it
-python babel_interpreter.py examples/04_grades.bbl js       # write output.js
-python babel_interpreter.py examples/04_grades.bbl rust     # write output.rs
-python babel_interpreter.py examples/04_grades.bbl check    # look for mistakes
+```babel
+for each name in ["Ada", "Grace", "Alan"]
+    print "Hello, " + name + "!"
 ```
 
-There is also a small browser IDE if you prefer clicking to typing: `pip install -r requirements-ide.txt`, then `python start_ide.py`.
+Then run it, check it, or turn it into another language and run that:
+
+```bash
+babel run hello.bbl          # just run it
+babel check hello.bbl        # look for mistakes (--strict for more)
+babel hello.bbl js           # translate to JavaScript, run the result
+babel hello.bbl rust         # ...or Rust, Python, TypeScript, Java, C, C++
+```
+
+Prefer clicking to typing? `pip install "babel-lang[ide] @ git+https://github.com/unaveragetech/babel-lang"`, then `babel ide` for the browser editor. (From an installed wheel the editor, run and check work; the Docs tab and docs-grounded AI tutor need a clone, since the docs ship in the repo and source distribution, not the wheel.)
+
+Working from a clone instead works exactly as before — `python babel_interpreter.py examples/01_hello.bbl run` — and the `examples/` and `showcase/` programs are in the repo (and in the source distribution).
 
 ---
 
@@ -155,7 +164,7 @@ Most "compile to X" tools give you a rough translation and wish you luck. Babel 
 
 > **A Babel program means exactly one thing, and every target must agree with it.**
 
-So Babel keeps one reference answer (its own interpreter), and a **conformance suite** of 75 small programs that check every language, every day, against that answer. Division, text joining, negative remainders, how a list is printed, whether two variables share an object. All of it. Today:
+So Babel keeps one reference answer (its own interpreter), and a **conformance suite** of 75 small programs that check every language, on every push, against that answer — plus a fuzzer (`python tools/fuzz.py`) that generates random programs, functions and classes included, and holds every target to the same answer. Division, text joining, negative remainders, how a list is printed, whether two variables share an object. All of it. Today:
 
 | target | passes |
 |---|---|
@@ -230,6 +239,7 @@ Read more on how this works, without the jargon, in [How Babel works](docs/HOW_B
 ## Project layout
 
 ```
+babel_cli.py            the `babel` command (run / check / setup / ide)
 babel_interpreter.py    the reader, the checker, and the reference interpreter
 babel_expr.py           how expressions like  a + b * 2  are understood
 babel_typer.py          figures out what is a number, text, list or object
@@ -238,15 +248,18 @@ examples/               small, friendly programs with their output
 showcase/               a tour from beginner to advanced
 tests/                  unit tests and the conformance suite
 tools/conformance.py    the "do all languages agree?" checker
+tools/fuzz.py           random programs, same question
 docs/                   everything written down
 ide/                    a small browser editor
 ```
 
 ## Run the tests
 
-```powershell
-python -m pytest tests -q
+```bash
+pip install -e ".[dev]"
+python -m pytest tests -q --ignore=tests/test_conformance.py
 python tools/conformance.py          # the matrix above
+python tools/fuzz.py --count 60      # random programs, every target
 ```
 
 The conformance run needs the compilers for the targets you want to check (Node, a JDK, gcc/g++). Targets whose tools aren't installed are skipped.
@@ -255,11 +268,13 @@ The conformance run needs the compilers for the targets you want to check (Node,
 
 Babel can write seven languages, and running them needs their compilers. You don't go and find those yourself. One command (or a double-click on `setup_babel.bat` on Windows) gets the computer ready:
 
-```powershell
-python setup_babel.py            # fetch whatever is missing
-python setup_babel.py --check    # just show what is ready
-python setup_babel.py rust java  # only some of them
+```bash
+babel setup                      # fetch whatever is missing
+babel setup --check              # just show what is ready
+babel setup rust java            # only some of them
 ```
+
+(In a clone, `python setup_babel.py` does the same thing.)
 
 | Piece | What it's for | Where it lives |
 |---|---|---|
@@ -268,7 +283,7 @@ python setup_babel.py rust java  # only some of them
 | a JDK | the `java` target | `toolchain/` |
 | gcc / g++ (Windows) | the `c` and `cpp` targets | `toolchain/` (on Linux/macOS Babel uses your system compiler) |
 
-Everything is the official build, downloaded into a `toolchain/` folder next to the code. Nothing is installed system-wide, and your `PATH` is never changed: Babel finds its own copies each time it starts. Rust is also fetched on its own the first time you run the `rust` target without it. Set `BABEL_NO_DOWNLOAD=1` to turn downloads off.
+Everything is the official build, downloaded into a `toolchain/` folder next to the code (or a per-user cache if the install directory is read-only; `BABEL_TOOLCHAIN_DIR` overrides). **Every download is verified against the publisher's own SHA-256** — rustup's published checksum, Node's `SHASUMS256.txt`, Adoptium's package checksum, the GitHub asset digest for MinGW — and a mismatch aborts the install instead of unpacking something untrusted. Nothing is installed system-wide, and your `PATH` is never changed: Babel finds its own copies each time it starts. Rust is also fetched on its own the first time you run the `rust` target without it. Set `BABEL_NO_DOWNLOAD=1` to turn downloads off.
 
 The compilers are downloaded rather than stored in git because they are far bigger than GitHub allows in a repository (a single Rust library file is over 100 MB). The Python target and the interpreter need none of this.
 

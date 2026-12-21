@@ -55,7 +55,7 @@ Documented in full in the [Blue Paper](BLUE_PAPER.md), section 6:
 
 ## IDE
 
-The browser IDE (`python start_ide.py`) runs programs with
+The browser IDE (`babel ide`, or `python start_ide.py` in a clone) runs programs with
 `BABEL_RESTRICT_IMPORTS=1`: `IMPORT` is limited to a safe standard-library
 allowlist (math, random, statistics, datetime, time, json, re, string,
 itertools, collections) and `IMPORT BABEL` is refused. The IDE server only
