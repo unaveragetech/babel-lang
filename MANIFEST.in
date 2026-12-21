@@ -5,9 +5,12 @@ graft examples
 graft showcase
 graft tests
 graft tools
-graft cross lang example
-global-exclude *.pyc
-global-exclude __pycache__
+# (directory name contains spaces; graft takes one pattern)
+graft cross*
 prune artifacts
 prune toolchain
 prune fuzz_failures
+prune tests/__pycache__
+prune tools/__pycache__
+prune ide/__pycache__
+prune lang_rules/__pycache__
