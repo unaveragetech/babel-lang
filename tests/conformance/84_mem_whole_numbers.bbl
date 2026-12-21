@@ -1,0 +1,8 @@
+COMMENT MEM sizes, positions and values are whole numbers
+buf = MEM_NEW(4)
+MEM_SET(buf, 0, 29)
+MEM_SET(buf, 3, 0 - 7)
+print MEM_GET(buf, 0)
+print MEM_GET(buf, 3)
+print MEM_LEN(buf)
+print buf

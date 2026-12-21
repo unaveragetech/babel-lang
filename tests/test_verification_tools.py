@@ -50,8 +50,14 @@ def test_fuzz_skip_is_a_failure(monkeypatch):
 
 def test_fuzz_complete_run_passes(monkeypatch):
     out = "python  2/2 ok\n"
-    monkeypatch.setattr(fuzz.subprocess, "run",
-                        lambda *a, **k: subprocess.CompletedProcess(a, 0, stdout=out, stderr=""))
+
+    def fake_run(cmd, **kwargs):
+        if any("conformance.py" in str(part) for part in cmd):
+            return subprocess.CompletedProcess(cmd, 0, stdout=out, stderr="")
+        # Error programs: every target must reject them.
+        return subprocess.CompletedProcess(cmd, 1, stdout="", stderr="error")
+
+    monkeypatch.setattr(fuzz.subprocess, "run", fake_run)
     assert fuzz.main(["--count", "2", "--targets", "python"]) == 0
 
 

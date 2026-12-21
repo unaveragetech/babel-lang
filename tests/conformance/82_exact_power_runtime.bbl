@@ -1,0 +1,33 @@
+COMMENT A runtime whole-number exponent is exact, never a float approximation
+x = 3
+n = 33
+print x ** n
+m = 52
+print 2 ** m
+print (-2) ** 51
+z = 0
+print 0 ** z
+print 1 ** 1000000
+print (-1) ** 1000001
+print (-1) ** 1000000
+y = 2 ** 10
+print y + 1
+print y * 3
+print y > 1000
+print y == 1024
+print -y
+print abs(0 - y)
+print min(y, 5)
+print max(y, 5)
+neg = 0 - 2
+w = 2 ** neg
+print w
+print w + 1
+xs = [2 ** neg, 3, 2 ** 10]
+print xs
+print xs[0] + xs[2]
+function power(base: int, exp: int) -> number
+    return base ** exp
+print power(2, 10)
+print power(2, neg)
+print "power: " + power(3, 4)

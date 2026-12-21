@@ -1,0 +1,26 @@
+COMMENT Annotations are enforced; int widens to float, nothing else converts
+x: int = 41
+x = x + 1
+print x
+f: float = 2
+print f
+print f + 0.5
+s: string = "hi"
+print s
+b: bool = true
+print b
+xs: array[int] = [1, 2]
+append 3 to xs
+print xs
+ys: array[float] = [1, 2]
+print ys
+function ident(v: int) -> int
+    return v
+print ident(7)
+function widen(v: float) -> float
+    return v
+print widen(3)
+n: number = 2 ** 10
+print n
+n = 0.5
+print n

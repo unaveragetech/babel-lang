@@ -23,6 +23,35 @@ ERROR_PROGRAMS = {
     "oob_literal": "xs = [1, 2]\nprint xs[7]\n",
     "oob_variable": "xs = [1, 2]\ni = 5\nprint xs[i]\n",
     "oob_negative": "xs = [1, 2]\nprint xs[0 - 3]\n",
+    # Round 3: exact runtime powers overflow instead of approximating.
+    "overflow_pow_runtime": "x = 2\nn = 63\nprint x ** n\n",
+    "overflow_pow_negative_base": "x = 0 - 2\nn = 64\nprint x ** n\n",
+    "overflow_abs_min": "x = -9223372036854775808\nprint abs(x)\n",
+    # Positions, bounds and MEM arguments are whole numbers: a decimal is
+    # an error everywhere, including an integral decimal like 1.0.
+    "frac_index": "xs = [10, 20, 30]\nprint xs[1.5]\n",
+    "frac_index_string": "s = \"abc\"\nprint s[1.5]\n",
+    "integral_float_index": "xs = [10, 20, 30]\nprint xs[1.0]\n",
+    "frac_index_assign": "xs = [10, 20, 30]\nxs[1.5] = 99\nprint xs\n",
+    "frac_range_bound": "for i in 1.5 to 3\n    print i\n",
+    "integral_float_range": "for i in 1.0 to 3\n    print i\n",
+    "frac_range_step": "for i in RANGE 1 TO 5 STEP 0.5\n    print i\n",
+    # Annotations are enforced, not advisory and not coercive.
+    "annot_param": "function ident(x: int) -> int\n    return x\nprint ident(1.5)\n",
+    "annot_var": "x: int = 1.5\nprint x\n",
+    "annot_var_integral_float": "x: int = 1.0\nprint x\n",
+    "annot_reassign": "x: int = 1\nx = 2.5\nprint x\n",
+    "annot_return": "function f() -> int\n    return 1.5\nprint f()\n",
+    "annot_string": "s: string = 5\nprint s\n",
+    "annot_bool": "b: bool = 1\nprint b\n",
+    "annot_array_elem": "xs: array[int] = [1, 2.5]\nprint xs\n",
+    "annot_append": "xs: array[int] = [1, 2]\nappend 1.5 to xs\nprint xs\n",
+    "annot_missing_return": "function f() -> int\n    print 1\nprint f()\n",
+    # MEM positions, sizes and values are whole numbers.
+    "mem_frac_get": "buf = MEM_NEW(4)\nMEM_SET(buf, 1, 29)\nprint MEM_GET(buf, 1.5)\n",
+    "mem_frac_new": "buf = MEM_NEW(2.5)\nprint buf\n",
+    "mem_frac_set_value": "buf = MEM_NEW(4)\nMEM_SET(buf, 1, 1.5)\nprint buf\n",
+    "mem_negative_size": "buf = MEM_NEW(0 - 1)\nprint buf\n",
 }
 
 TARGET_TOOLS = {

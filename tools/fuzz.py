@@ -155,6 +155,15 @@ class Program:
             "print 2 ** 10",
             "print [1, 2] + [3] + [4, 5]",
             f"exp_neg = 0 - {r.randint(1, 4)}",
+            "base3 = 3\nexp33 = 33\nprint base3 ** exp33",
+            "base2 = 2\nexp52 = 52\nprint base2 ** exp52",
+            "print abs(0 - 9007199254740991)",
+            "print abs(0 - 5) + abs(5)",
+            "annot_x: int = 40\nannot_x = annot_x + 2\nprint annot_x",
+            "annot_f: float = 3\nprint annot_f + 0.5",
+            "function typed_ident(v: int) -> int\n    return v * 2\nprint typed_ident(21)",
+            "membuf = MEM_NEW(3)\nMEM_SET(membuf, 1, 29)\nprint MEM_GET(membuf, 1)",
+            "pow_y = 2 ** 10\nprint pow_y + 1\nprint pow_y > 100\nprint [pow_y, 0.5]",
         ])
         lines = [edge]
         if edge.startswith("exp_neg"):
@@ -190,6 +199,61 @@ class Program:
         if self.with_class:
             tail.append("print c1.describe()")
         return "\n".join(self.lines + body + tail) + "\n"
+
+
+ERROR_SHAPES = [
+    "x = 2\nn = 63\nprint x ** n\n",
+    "x = -9223372036854775808\nprint abs(x)\n",
+    "xs = [10, 20, 30]\nprint xs[{frac}]\n",
+    "for i in {frac} to 3\n    print i\n",
+    "function ident(v: int) -> int\n    return v\nprint ident({frac})\n",
+    "x: int = {frac}\nprint x\n",
+    "buf = MEM_NEW(4)\nprint MEM_GET(buf, {frac})\n",
+    "buf = MEM_NEW({frac})\nprint buf\n",
+]
+
+
+def _error_programs(seed: int, count: int) -> list[str]:
+    """Programs every target must reject: differential error agreement."""
+    r = random.Random(seed ^ 0xE550)
+    out = []
+    for i in range(count):
+        shape = ERROR_SHAPES[i % len(ERROR_SHAPES)]
+        out.append(shape.format(frac=r.choice(["1.5", "0.5", "2.25", "1.0"])) + 'print "WRONG"\n')
+    return out
+
+
+def _run_error_programs(seed: int, count: int, targets: list[str], jobs: int) -> list[str]:
+    """Fail closed: every error program must fail on every target."""
+    from concurrent.futures import ThreadPoolExecutor
+    programs = _error_programs(seed, count)
+    problems: list[str] = []
+
+    def check(job: tuple[int, str, str]) -> str | None:
+        idx, source, target = job
+        with tempfile.TemporaryDirectory(prefix="babel-fuzz-err-") as td:
+            prog = Path(td) / "err.bbl"
+            prog.write_text(source, encoding="utf-8")
+            try:
+                proc = subprocess.run(
+                    [sys.executable, str(ROOT / "babel_interpreter.py"), str(prog), target],
+                    capture_output=True, text=True, timeout=180, cwd=td)
+            except subprocess.TimeoutExpired:
+                return f"error program {idx} on {target}: timed out"
+            if proc.returncode == 0:
+                return f"error program {idx} on {target}: exited 0, expected an error"
+            if "WRONG" in proc.stdout:
+                return f"error program {idx} on {target}: printed WRONG"
+            return None
+
+    jobs_list = [(i, src, t) for i, src in enumerate(programs) for t in targets]
+    with ThreadPoolExecutor(max_workers=max(1, jobs)) as pool:
+        for result in pool.map(check, jobs_list):
+            if result:
+                problems.append(result)
+    print(f"error programs: {count} programs x {len(targets)} targets, "
+          f"{len(jobs_list) - len(problems)}/{len(jobs_list)} rejected as required")
+    return problems
 
 
 def _parse_summary(output: str, targets: list[str]) -> dict[str, tuple[int, int, int]]:
@@ -253,6 +317,8 @@ def main(argv: list[str] | None = None) -> int:
             problems.append(f"target {t}: {skip} check(s) skipped (missing toolchain)")
         if ok != total:
             problems.append(f"target {t}: {ok}/{total} ok")
+
+    problems += _run_error_programs(args.seed, max(8, args.count // 4), targets, args.jobs)
 
     failing = sorted({line.split()[0] for line in output.splitlines()
                       if line.startswith("fuzz_") and " ok" not in line})

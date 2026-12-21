@@ -33,3 +33,4 @@ fuzz_failures/
 dist/
 build/
 *.egg-info/
+fuzz-failures/
