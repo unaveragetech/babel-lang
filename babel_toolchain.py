@@ -12,12 +12,20 @@ changed; Babel puts `toolchain/` first on its own PATH each time it starts.
 Components: rust, node (with TypeScript), java, cc (gcc/g++, Windows only; on
 Linux and macOS the system compiler is used).
 Set BABEL_NO_DOWNLOAD=1 to stop any automatic download.
+
+Every download is verified against the publisher's own SHA-256 before it is
+unpacked or run, and a mismatch (or a missing checksum) aborts the install:
+rustup's published .sha256, Node's SHASUMS256.txt, Adoptium's package
+checksum, and the GitHub release-asset digest for winlibs MinGW. TypeScript
+is installed by npm, which verifies registry package integrity itself.
 """
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
+import re
 import platform
 import shutil
 import subprocess
@@ -30,7 +38,25 @@ from pathlib import Path
 from typing import Callable, Optional
 
 ROOT = Path(__file__).resolve().parent
-TOOLCHAIN = ROOT / "toolchain"
+
+
+def _default_toolchain_dir(root: Path = ROOT, env: Optional[dict] = None) -> Path:
+    """Where downloaded compilers live.
+
+    BABEL_TOOLCHAIN_DIR wins. Otherwise next to the code (a checkout, or a
+    user install); if that directory is read-only (a system-wide install),
+    a per-user cache directory instead of failing.
+    """
+    env = os.environ if env is None else env
+    override = env.get("BABEL_TOOLCHAIN_DIR")
+    if override:
+        return Path(override).expanduser()
+    if os.access(root, os.W_OK):
+        return root / "toolchain"
+    return Path.home() / ".cache" / "babel-lang" / "toolchain"
+
+
+TOOLCHAIN = _default_toolchain_dir()
 CARGO_HOME = TOOLCHAIN / "cargo"
 RUSTUP_HOME = TOOLCHAIN / "rustup"
 _EXE = ".exe" if os.name == "nt" else ""
@@ -123,11 +149,63 @@ def _json(url: str):
         return json.load(r)
 
 
-def _fetch_archive(url: str, name: str, dest: Path, ext: str) -> None:
+class ChecksumError(RuntimeError):
+    """A downloaded toolchain did not match the publisher's SHA-256."""
+
+
+_HEX64 = re.compile(r"^[0-9a-fA-F]{64}$")
+
+
+def _sha256_file(path: Path) -> str:
+    digest = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def _verify_sha256(path: Path, expected: Optional[str], label: str) -> None:
+    """Fail closed: no checksum, a malformed one, or a mismatch all abort."""
+    if not expected or not _HEX64.match(expected.strip()):
+        raise ChecksumError(f"{label}: publisher checksum missing or malformed; refusing to use the download")
+    actual = _sha256_file(path)
+    if actual.lower() != expected.strip().lower():
+        raise ChecksumError(
+            f"{label}: SHA-256 mismatch (expected {expected.strip().lower()}, got {actual}); "
+            "refusing to use the download"
+        )
+    _say(f"  {label}: SHA-256 verified")
+
+
+def _parse_shasums(text: str, filename: str) -> Optional[str]:
+    """Find `filename` in a SHASUMS256.txt / .sha256 style listing.
+
+    Lines look like `<hex>  <name>` or `<hex> *<name>`; a lone hex digest
+    (single-file .sha256) is also accepted.
+    """
+    for line in text.splitlines():
+        parts = line.split()
+        if not parts or not _HEX64.match(parts[0]):
+            continue
+        if len(parts) == 1:
+            return parts[0]
+        name = parts[1].lstrip("*").removeprefix("./")
+        if name == filename or Path(name).name == filename:
+            return parts[0]
+    return None
+
+
+def _fetch_text(url: str) -> str:
+    with urllib.request.urlopen(urllib.request.Request(url, headers=_UA)) as r:  # nosec B310 - fixed https sources
+        return r.read().decode("utf-8", errors="replace")
+
+
+def _fetch_archive(url: str, name: str, dest: Path, ext: str, sha256: Optional[str] = None) -> None:
     TOOLCHAIN.mkdir(exist_ok=True)
     with tempfile.TemporaryDirectory() as tmp:
         archive = Path(tmp) / f"{name}{ext}"
         _download(url, archive, name)
+        _verify_sha256(archive, sha256, name)
         _unpack(archive, dest)
 
 
@@ -148,9 +226,11 @@ def install_rust() -> bool:
     host = _installer_triple()
     url = f"https://static.rust-lang.org/rustup/dist/{host}/rustup-init{_EXE}"
     TOOLCHAIN.mkdir(exist_ok=True)
+    expected = _parse_shasums(_fetch_text(url + ".sha256"), f"rustup-init{_EXE}")
     with tempfile.TemporaryDirectory() as tmp:
         installer = Path(tmp) / f"rustup-init{_EXE}"
         _download(url, installer, "rustup")
+        _verify_sha256(installer, expected, "rustup")
         installer.chmod(0o755)
         env = dict(os.environ, CARGO_HOME=str(CARGO_HOME), RUSTUP_HOME=str(RUSTUP_HOME))
         cmd = [str(installer), "-y", "--profile", "minimal", "--no-modify-path",
@@ -164,8 +244,10 @@ def install_node() -> bool:
     version = next(r["version"] for r in releases if r["lts"])
     plat = {"windows": "win", "linux": "linux", "mac": "darwin"}[system]
     ext = ".zip" if system == "windows" else ".tar.xz"
-    url = f"https://nodejs.org/dist/{version}/node-{version}-{plat}-{arch}{ext}"
-    _fetch_archive(url, "node", TOOLCHAIN / "node", ext)
+    filename = f"node-{version}-{plat}-{arch}{ext}"
+    url = f"https://nodejs.org/dist/{version}/{filename}"
+    expected = _parse_shasums(_fetch_text(f"https://nodejs.org/dist/{version}/SHASUMS256.txt"), filename)
+    _fetch_archive(url, "node", TOOLCHAIN / "node", ext, sha256=expected)
     activate()
     npm = shutil.which("npm")
     if not npm:
@@ -181,9 +263,14 @@ def install_node() -> bool:
 def install_java() -> bool:
     system, arch = _machine()
     plat = {"windows": "windows", "linux": "linux", "mac": "mac"}[system]
-    url = f"https://api.adoptium.net/v3/binary/latest/21/ga/{plat}/{arch}/jdk/hotspot/normal/eclipse"
+    adoptium_arch = "aarch64" if arch == "arm64" else "x64"
+    assets = _json(
+        "https://api.adoptium.net/v3/assets/latest/21/hotspot"
+        f"?architecture={adoptium_arch}&image_type=jdk&jvm_impl=hotspot&os={plat}&vendor=eclipse"
+    )
+    package = assets[0]["binary"]["package"]
     ext = ".zip" if system == "windows" else ".tar.gz"
-    _fetch_archive(url, "java", TOOLCHAIN / "java", ext)
+    _fetch_archive(package["link"], "java", TOOLCHAIN / "java", ext, sha256=package.get("checksum"))
     return True
 
 
@@ -196,7 +283,9 @@ def install_cc() -> bool:
     asset = next(a for a in rel["assets"]
                  if a["name"].startswith("winlibs-x86_64-posix-seh-gcc") and a["name"].endswith(".zip")
                  and "llvm" not in a["name"])
-    _fetch_archive(asset["browser_download_url"], "mingw", TOOLCHAIN / "cc", ".zip")
+    digest = str(asset.get("digest") or "")
+    expected = digest.removeprefix("sha256:") if digest.startswith("sha256:") else None
+    _fetch_archive(asset["browser_download_url"], "mingw", TOOLCHAIN / "cc", ".zip", sha256=expected)
     return True
 
 
