@@ -280,6 +280,12 @@ SET mean TO stats.mean([2, 4, 6])
 PRINT "Mean: " + mean
 ```
 
+From the command line, `IMPORT` can load any Python module, so a Babel
+program is as trusted as a Python program. In the browser IDE it is
+restricted to a safe allowlist (math, random, statistics, datetime, time,
+json, re, string, itertools, collections), and `IMPORT BABEL` is refused;
+see [LANGUAGE_SUPPORT_MATRIX.md](LANGUAGE_SUPPORT_MATRIX.md#ide).
+
 ### Pointer-style references
 
 Experimental runtime references work only in Python mode.

@@ -64,10 +64,9 @@ class RulesFactory:
 
     @classmethod
     def get_supported_languages(cls) -> list[str]:
-        """Get list of languages with implemented rules."""
-        supported = []
-        for lang in TargetLang:
-            if lang in cls._rules_map:
-                status = "full" if lang.style_class else "partial"
-                supported.append(f"{lang.value} ({status})")
-        return supported
+        """Get list of languages with implemented rules.
+
+        Every target passes the full conformance suite (see
+        docs/LANGUAGE_SUPPORT_MATRIX.md); there is no partial tier.
+        """
+        return [lang.value for lang in TargetLang if lang in cls._rules_map]

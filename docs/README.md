@@ -6,4 +6,4 @@ Start with **BABEL_LANGUAGE.md** (the Friendly Syntax section is the quickest wa
 - BABEL_TYPE_SYSTEM.md: optional types
 - LANGUAGE_SUPPORT_MATRIX.md: what each target supports
 - IDE_FEATURES_AND_WORKFLOW.md: the IDE
-- archive/: whitepapers, roadmaps and old reports
+- archive/: historical whitepapers, roadmaps and old reports (may contradict the current implementation; see archive/README.md)

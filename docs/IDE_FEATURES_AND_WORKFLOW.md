@@ -51,3 +51,12 @@ The Playground supports:
 - enhanced cross-target class/memory workflows
 - safer reserved-keyword handling in generated static/native targets
 - improved Rust array borrow semantics in generated output
+
+## Safety
+
+The IDE server executes the programs it is sent, so it only answers
+requests from localhost and refuses cross-origin requests — other websites
+cannot drive it while it is running. Programs run with
+`BABEL_RESTRICT_IMPORTS=1`: `IMPORT` is limited to a safe standard-library
+allowlist and `IMPORT BABEL` file modules are refused. For unrestricted
+imports, run the program from the command line.

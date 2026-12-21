@@ -4086,5 +4086,117 @@
   "expected": "[1, 2.5, 3]\n6.5",
   "actual": "[1, 2.5, 3]\n6.5",
   "error": ""
+ },
+ {
+  "case": "74_negative_positions",
+  "target": "python",
+  "code": "ok",
+  "expected": "30\n10\n20\n[10, 100, 99]\n4\n[[1, 2], [7, 4]]\nb\no\u00e9\n99",
+  "actual": "30\n10\n20\n[10, 100, 99]\n4\n[[1, 2], [7, 4]]\nb\no\u00e9\n99",
+  "error": ""
+ },
+ {
+  "case": "74_negative_positions",
+  "target": "js",
+  "code": "ok",
+  "expected": "30\n10\n20\n[10, 100, 99]\n4\n[[1, 2], [7, 4]]\nb\no\u00e9\n99",
+  "actual": "30\n10\n20\n[10, 100, 99]\n4\n[[1, 2], [7, 4]]\nb\no\u00e9\n99",
+  "error": ""
+ },
+ {
+  "case": "74_negative_positions",
+  "target": "ts",
+  "code": "ok",
+  "expected": "30\n10\n20\n[10, 100, 99]\n4\n[[1, 2], [7, 4]]\nb\no\u00e9\n99",
+  "actual": "30\n10\n20\n[10, 100, 99]\n4\n[[1, 2], [7, 4]]\nb\no\u00e9\n99",
+  "error": ""
+ },
+ {
+  "case": "74_negative_positions",
+  "target": "java",
+  "code": "ok",
+  "expected": "30\n10\n20\n[10, 100, 99]\n4\n[[1, 2], [7, 4]]\nb\no\u00e9\n99",
+  "actual": "30\n10\n20\n[10, 100, 99]\n4\n[[1, 2], [7, 4]]\nb\no\u00e9\n99",
+  "error": ""
+ },
+ {
+  "case": "74_negative_positions",
+  "target": "rust",
+  "code": "ok",
+  "expected": "30\n10\n20\n[10, 100, 99]\n4\n[[1, 2], [7, 4]]\nb\no\u00e9\n99",
+  "actual": "30\n10\n20\n[10, 100, 99]\n4\n[[1, 2], [7, 4]]\nb\no\u00e9\n99",
+  "error": ""
+ },
+ {
+  "case": "74_negative_positions",
+  "target": "c",
+  "code": "ok",
+  "expected": "30\n10\n20\n[10, 100, 99]\n4\n[[1, 2], [7, 4]]\nb\no\u00e9\n99",
+  "actual": "30\n10\n20\n[10, 100, 99]\n4\n[[1, 2], [7, 4]]\nb\no\u00e9\n99",
+  "error": ""
+ },
+ {
+  "case": "74_negative_positions",
+  "target": "cpp",
+  "code": "ok",
+  "expected": "30\n10\n20\n[10, 100, 99]\n4\n[[1, 2], [7, 4]]\nb\no\u00e9\n99",
+  "actual": "30\n10\n20\n[10, 100, 99]\n4\n[[1, 2], [7, 4]]\nb\no\u00e9\n99",
+  "error": ""
+ },
+ {
+  "case": "75_write_only_position",
+  "target": "python",
+  "code": "ok",
+  "expected": "[1, 8, 9]",
+  "actual": "[1, 8, 9]",
+  "error": ""
+ },
+ {
+  "case": "75_write_only_position",
+  "target": "js",
+  "code": "ok",
+  "expected": "[1, 8, 9]",
+  "actual": "[1, 8, 9]",
+  "error": ""
+ },
+ {
+  "case": "75_write_only_position",
+  "target": "ts",
+  "code": "ok",
+  "expected": "[1, 8, 9]",
+  "actual": "[1, 8, 9]",
+  "error": ""
+ },
+ {
+  "case": "75_write_only_position",
+  "target": "java",
+  "code": "ok",
+  "expected": "[1, 8, 9]",
+  "actual": "[1, 8, 9]",
+  "error": ""
+ },
+ {
+  "case": "75_write_only_position",
+  "target": "rust",
+  "code": "ok",
+  "expected": "[1, 8, 9]",
+  "actual": "[1, 8, 9]",
+  "error": ""
+ },
+ {
+  "case": "75_write_only_position",
+  "target": "c",
+  "code": "ok",
+  "expected": "[1, 8, 9]",
+  "actual": "[1, 8, 9]",
+  "error": ""
+ },
+ {
+  "case": "75_write_only_position",
+  "target": "cpp",
+  "code": "ok",
+  "expected": "[1, 8, 9]",
+  "actual": "[1, 8, 9]",
+  "error": ""
  }
 ]

@@ -1,107 +1,64 @@
 # Babel Language Support Matrix
 
-## Full Cross-Language Compatibility Test Results
+What each target supports, as measured by the conformance suite
+(`tests/conformance/`, 75 programs; see [CONFORMANCE_GAPS.md](CONFORMANCE_GAPS.md)
+for the per-case matrix). Every case must print exactly what the reference
+interpreter prints.
 
-### Test Suite Summary
+| Target | Conformance | Notes |
+|---|---|---|
+| Python | 75 / 75 | Also the only target with `IMPORT`, pointers, slices and dictionaries |
+| JavaScript | 72 / 72 | 3 Python-only cases skipped |
+| TypeScript | 72 / 72 | Compiled with `tsc --strict` in CI |
+| Java | 72 / 72 | |
+| Rust | 72 / 72 | |
+| C | 72 / 72 | Also run under ASan/UBSan in CI |
+| C++ | 72 / 72 | Also run under ASan/UBSan in CI |
 
-| Feature | Python | JS | TS | Java | Rust | C | C++ |
-|---------|--------|----|----|------|------|---|-----|
-| **Arithmetic** | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| **Functions (int return)** | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| **Functions (string return)** | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| **Arrays** | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| **FOR loops** | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| **WHILE loops** | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| **IF/ELSE** | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| **String concatenation** | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| **Nested function calls** | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| **Classes (`CLASS`/`NEW`/methods)** | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| **Portable memory helpers (`MEM_*`)** | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| **Comments** | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+## Supported on every target
 
-*Typed targets now use the Babel type system and explicit annotations to handle string and numeric expressions.
+- Arithmetic (true division, clock-style modulo, 64-bit whole numbers on compiled targets)
+- Text: joining with `+`, comparison, character indexing (Unicode, negative positions from the end)
+- Lists: literals, nested lists, lists of objects, shared-reference mutation through parameters, value equality
+- `if` / `else if` / `else`, `while`, counted `for`, `for each`, `break` / `continue`
+- Functions: recursion, mutual recursion, typed or inferred signatures, early return
+- Classes: constructors, methods, object sharing, list fields
+- Portable memory helpers (`MEM_NEW`, `MEM_GET`, `MEM_SET`, `MEM_LEN`)
+- Comments, keyword-named variables, reserved-name remapping per target
+  (a Babel variable called `printf` or `class` still compiles everywhere)
 
-### Execution Status
+Types are inferred from the whole program (`babel_typer.py`); annotations
+(`score: int`) are optional and help when inference cannot tell, e.g. a list
+that starts empty and is never filled in the same program.
 
-**Fully Working (7 languages):**
-- ✅ Python - All features
-- ✅ JavaScript - All features
-- ✅ TypeScript - Full typed output
-- ✅ Java - Full typed output
-- ✅ Rust - Full typed output
-- ✅ C/C++ - Core feature set compiles and executes; advanced array/string patterns still have target-specific limits
+## Interpreter / Python target only
 
-**Current Observations:**
-- ✅ TypeScript now preserves string return types and parameter annotations correctly
-- ✅ Java now supports string functions through safe type inference
-- ✅ Rust now supports `String` parameter conversion and string concatenation
-- ✅ C/C++ execution is verified in current runs
-- ✅ Class/object lowering now compiles across all 7 targets
-- ✅ `MEM_NEW`, `MEM_GET`, `MEM_SET`, and `MEM_LEN` are available in all targets
-- ✅ Reserved-keyword-safe name remapping is applied where required (for example Java/C/C++ keyword collisions)
-- ✅ Rust generator handles borrowed array signatures/calls to avoid common ownership-move failures
-- ✅ IDE Sequence tab now reports full, non-truncated pipeline steps
-- ✅ IDE Playground supports drag/drop block composition, editing, and series export
-- ⚠️ Some MinGW setups may return non-zero exit codes while still producing runnable executables
+- `IMPORT` of Python modules and `IMPORT BABEL` file modules
+- Pointers (`ADDRESS OF`, `DEREF`)
+- Slices and dictionaries
 
-## Root Cause Analysis
+Translating a program that uses these to another target is refused with a
+message, rather than producing code that behaves differently.
 
-### Historical Type-System Gaps (Now Addressed)
+## Known edges where targets still differ
 
-Earlier versions had string/inference mismatches in typed targets. The current implementation now handles core string + number expression generation correctly for TypeScript, Java, and Rust.
+Documented in full in the [Blue Paper](BLUE_PAPER.md), section 6:
 
-When authoring cross-target Babel code, typed declarations are still recommended so generators can produce the most reliable output:
+- Division by zero: the interpreter stops with a line number; some targets
+  stop with their own message, decimal division may produce infinity.
+- Whole numbers past 64 bits: the interpreter stops; compiled targets wrap
+  unchecked. JavaScript/TypeScript are exact only up to 2^53.
+- Out-of-range list access stops everywhere except a literal index in
+  JavaScript/TypeScript (`xs[7]` yields `undefined`).
+- Generated C does not free what it allocates — fine for short programs,
+  wrong for long-running ones.
 
-1. **Infer local variable types** consistently from assignments and function signatures
-2. **Propagate function return intent** (`-> string`, `-> int`, etc.) through generated code
-3. **Handle mixed-type operations** safely across dynamic and static targets
+## IDE
 
-### Current Implementation Gaps
-
-- **C target**: optimized for integer-list runtime (`IntList`) and scalar-heavy programs
-- **C++ target**: good support for `std::vector<int>` and `std::string`; advanced mixed collections still need more coverage
-- **Type inference**: unknown identifiers still default conservatively unless explicitly typed
-- **Toolchain health variance**: local compiler/runtime environment can affect compile exit behavior independently of emitted source quality
-
-## Recommended Solutions
-
-### Short Term (Minimal Type System)
-Add a simple type tracker in code generators:
-- When parsing `DEFINE name(args) -> returntype`, store that type
-- When assigning variables in that function, track their inferred types
-- Use return type as fallback for variables being returned
-
-### Medium Term (Basic Type Inference)
-- Detect string literals in assignments → variable is `string`
-- Detect numeric literals in assignments → variable is `number`
-- Use context from function parameters and return types
-
-### Long Term (Full Type System)
-- Add optional type annotations: `SET x: string TO "value"`
-- Add type inference engine
-- Add type checking during semantic validation
-
-## Current Conclusion
-
-**✅ 7 out of 7 languages are currently supported for the validated core + advanced feature set** (functions, arrays, loops, conditionals, class/object patterns, memory helpers, and standard expression handling).
-
-### Working Well
-- Pure numeric programs
-- Functions returning integers and strings
-- Array operations
-- Control flow (loops, conditionals)
-- Dynamic and typed targets (Python, JS, TS, Java, Rust, C, C++)
-
-### Needs Work
-- Advanced array/string runtime behavior in C/C++
-- Broader mixed-type edge-case coverage
-- Continued type annotation usage for maximum cross-target predictability
-
-## IDE Coverage Notes
-
-Recent IDE revisions now include:
-
-- **Sequence-first debugging** with complete pipeline trace output
-- **Playground** for visual, series-based block composition
-- **Docs-in-context** workflows (docs tab + sidebar quick actions)
-- **Diagnostics + type hints** integrated with strict-check pipeline
+The browser IDE (`python start_ide.py`) runs programs with
+`BABEL_RESTRICT_IMPORTS=1`: `IMPORT` is limited to a safe standard-library
+allowlist (math, random, statistics, datetime, time, json, re, string,
+itertools, collections) and `IMPORT BABEL` is refused. The IDE server only
+answers requests from localhost and refuses cross-origin requests, since it
+executes the programs it is sent. Running from the command line has no such
+restriction: a Babel program there is as trusted as a Python program.
