@@ -109,7 +109,7 @@ repeat 3 times        (a counted loop you don't have to name)
 
 **Newcomer:** Who is right when they disagree?
 
-**Builder:** The interpreter. It is the definition. A target that disagrees has a bug. There are 84 small programs in the conformance suite, plus a generator that writes random ones (`python tools/fuzz.py`) and compares all seven routes.
+**Builder:** The interpreter. It is the definition. A target that disagrees has a bug. There are 90 small programs in the conformance suite, plus a generator that writes random ones (`python tools/fuzz.py`) and compares all seven routes.
 
 ## 5. "Are lists copied when I pass them around?"
 
@@ -187,7 +187,10 @@ printing `9.223372e18`. Internally the result of `int ** int` is a
 **number** — whole or decimal, decided while running — and the typed
 targets carry it as a tagged value so neither case loses precision. You
 can write that type yourself: `n: number` holds either. (JavaScript and
-TypeScript stop at ±(2^53 − 1) as before, loudly.)
+TypeScript stop at ±(2^53 − 1) as before, loudly.) A `number` remembers
+which of the two it currently is, on every target — JavaScript carries it
+as a tagged value on `number`-typed paths only — so a decimal `number`,
+even `3.0`, is refused wherever `int` is declared.
 
 **Newcomer:** I wrote `x: int` and then put `1.5` in it.
 
@@ -208,6 +211,15 @@ MEM sizes, positions and values are whole numbers. A decimal there is
 never truncated and never `undefined` — including an integral decimal
 like `xs[1.0]`, because a decimal is not a whole number even when it
 happens to land on one.
+
+**Newcomer:** `ys = xs`, then I change `ys`. Does `xs` change?
+
+**Builder:** Yes — aliases stay aliases, like Python. But the element
+contract belongs to the list object: if `xs` was declared `array[int]`,
+appending `3.5` through `ys`, a parameter, a class field or a nested
+list is an error everywhere, never a silent detachment. Converting to a
+wider element type is the opposite: `ys: array[float] = xs` copies, so
+changing `ys` never reaches back into `xs`.
 
 **Newcomer:** Adding two lists?
 

@@ -1,19 +1,19 @@
 # Babel Language Support Matrix
 
 What each target supports, as measured by the conformance suite
-(`tests/conformance/`, 84 programs; see [CONFORMANCE_GAPS.md](CONFORMANCE_GAPS.md)
+(`tests/conformance/`, 90 programs; see [CONFORMANCE_GAPS.md](CONFORMANCE_GAPS.md)
 for the per-case matrix). Every case must print exactly what the reference
 interpreter prints.
 
 | Target | Conformance | Notes |
 |---|---|---|
-| Python | 84 / 84 | Also the only target with `IMPORT`, pointers, slices and dictionaries |
-| JavaScript | 81 / 81 | 3 Python-only cases skipped |
-| TypeScript | 81 / 81 | Compiled with `tsc --strict` in CI |
-| Java | 81 / 81 | |
-| Rust | 81 / 81 | |
-| C | 81 / 81 | Also run under ASan/UBSan/LeakSanitizer in CI |
-| C++ | 81 / 81 | Also run under ASan/UBSan/LeakSanitizer in CI |
+| Python | 90 / 90 | Also the only target with `IMPORT`, pointers, slices and dictionaries |
+| JavaScript | 87 / 87 | 3 Python-only cases skipped |
+| TypeScript | 87 / 87 | Compiled with `tsc --strict` in CI |
+| Java | 87 / 87 | |
+| Rust | 87 / 87 | |
+| C | 87 / 87 | Also run under ASan/UBSan/LeakSanitizer in CI |
+| C++ | 87 / 87 | Also run under ASan/UBSan/LeakSanitizer in CI |
 
 ## Supported on every target
 
@@ -33,6 +33,9 @@ interpreter prints.
   everywhere, never truncation or `undefined`
 - Text: joining with `+`, comparison, character indexing (Unicode, negative positions from the end)
 - Lists: literals, nested lists, lists of objects, shared-reference mutation through parameters, value equality
+- `sum(xs)`, `min(xs)` / `max(xs)` and variadic `min(a, b, c)`: checked
+  everywhere (whole-number sum overflow is an error; `min`/`max` of an
+  empty list is an error)
 - `if` / `else if` / `else`, `while`, counted `for`, `for each`, `break` / `continue`
 - Functions: recursion, mutual recursion, typed or inferred signatures, early return
 - Classes: constructors, methods, object sharing, list fields
@@ -43,16 +46,37 @@ interpreter prints.
 Types are inferred from the whole program (`babel_typer.py`); annotations
 (`score: int`) are optional, help when inference cannot tell, and are
 enforced where written (see above). `number` is the whole-or-decimal type
-of `int ** int`; it can also be written as an annotation.
+of `int ** int`; it can also be written as an annotation. A `number`
+remembers whether it is whole or decimal on every target — JavaScript and
+TypeScript carry it as a tagged value on `number`-typed paths only, so
+plain `int`/`float` programs generate plain JS numbers — and a decimal
+`number` (even `3.0`, or `1 ** -1`) is refused where `int` is declared,
+in every context: assignment, parameter, return, append, index store,
+list position, range bound and MEM argument. `[1, 2.0]` is
+`array[number]`: each element keeps its whole/decimal identity.
+
+A written `array[T]` annotation puts its element contract on the list
+object itself: mutation through any alias (`ys = xs`, a parameter, a
+class field, a nested list) is checked against `T` on every target, and
+aliases stay aliases — appending a valid element through one name is
+visible through the other. Converting a list to a wider element type
+(`array[int]` where `array[float]` or `array[number]` is declared, and
+the nested equivalents) copies it, at assignment, parameter and return
+boundaries alike: mutating the converted list never reaches back into
+the original.
 
 ## Interpreter / Python target only
 
 - `IMPORT` of Python modules and `IMPORT BABEL` file modules
 - Pointers (`ADDRESS OF`, `DEREF`)
 - Slices and dictionaries
+- `sorted(xs)` and the Python-style casts `str(x)`, `int(x)`, `float(x)`,
+  `bool(x)` (their semantics are Python's; use `+ ""` joining and
+  annotations for portable code)
 
 Translating a program that uses these to another target is refused with a
-message, rather than producing code that behaves differently.
+message naming the feature, rather than producing code that behaves
+differently.
 
 ## Known edges
 
@@ -68,6 +92,11 @@ not print a wrong value. Remaining honest limits:
   for long-running programs; grown list buffers are retained until exit.
 - Very large decimal values may print in different formats per target; the
   value is finite and equal, the spelling may differ.
+- An unannotated parameter that receives declared lists of different
+  element types (say `array[int]` at one call and `array[float]` at
+  another) takes the narrowest contract on compiled targets, so the
+  wider call fails loudly instead of detaching; annotate the parameter
+  (`array[float]`, which copies on widening) to accept both.
 
 ## IDE
 

@@ -163,6 +163,32 @@ Positions, range bounds/steps, and MEM sizes/positions/values follow the
 same rule: they must be whole numbers, and a decimal — even `1.0` — is an
 error everywhere, never a truncation.
 
+A `number` value remembers whether it is whole or decimal on every
+target. JavaScript and TypeScript, whose plain numbers cannot tell `3`
+from `3.0`, carry `number`-typed values as a tagged pair; plain
+`int`/`float` programs generate plain JS numbers and pay nothing for it.
+So `n: number = 3.0` followed by `x: int = n` is an error everywhere, as
+is passing that `n` to an `int` parameter, appending it to an
+`array[int]`, using it as a list position, range bound or MEM size, or
+returning it from an `int` function. `[1, 2.0]` is an `array[number]`
+whose elements keep their identity individually.
+
+A written `array[T]` annotation puts its element contract on the list
+object, not on the variable name. Aliases stay aliases — `ys = xs`, then
+`append 3 to ys`, is visible through `xs` — and mutation through any
+alias, parameter, class field or nested list is checked against `T`.
+Converting to a wider element type (`array[int]` into `array[float]` or
+`array[number]`, nested equivalents included) copies the list at
+assignment, parameter and return boundaries, so mutating the converted
+list never changes the original.
+
+`sum(xs)`, `min(xs)`/`max(xs)` and variadic `min(a, b, c)` are checked
+builtins on every target: a whole-number sum that overflows is an error,
+and `min`/`max` of an empty list is an error. `sorted(xs)` and the
+Python-style casts `str`/`int`/`float`/`bool` remain interpreter and
+Python-target only, and other targets refuse them with a message naming
+the feature.
+
 ## Variable Type Annotations
 
 You can optionally specify types when declaring variables:
@@ -269,9 +295,9 @@ PRINT output
 - Python's dynamic typing means type annotations are optional
 
 ### JavaScript
-- JavaScript lacks type distinction, so `int` and `float` both map to `number`
-- String types work reliably
-- Arrays work well
+- `int` and `float` map to plain JS `number`; the whole-or-decimal
+  `number` type maps to a tagged value so `3` and `3.0` stay distinct
+- Whole numbers are exact to ±(2^53 − 1) and loudly refuse beyond it
 
 ### TypeScript
 - Full type support with correct type annotations
@@ -292,8 +318,9 @@ PRINT output
 
 ### C
 - Type mapping to C native types
-- Arrays use special `IntList` struct
-- String handling via `char*`
+- Arrays use a generated `List_<elem>` struct per element type
+- Strings are arena `char*` with copy-on-write growth: sharing retains,
+  and only a uniquely-owned string grows in place
 
 ### C++
 - Type mapping to C++ standard library
@@ -332,12 +359,10 @@ Tracks types during compilation:
 
 ## Current Limitations
 
-- Unknown identifiers default to `int` when no type is declared.
-- Mixed arrays infer element type conservatively: string takes precedence, then float, otherwise int.
-- C generator uses a custom `IntList` struct and is currently optimized for integer arrays; string arrays are not fully supported.
-- C++ generator uses `std::vector` and `std::string` but may require additional runtime glue for advanced string array patterns.
-- Python `IMPORT` is supported only in the Python target.
-- Expression-based string concatenation is supported, but explicit `string` annotations improve reliability in typed targets.
+- JavaScript/TypeScript whole numbers stop at ±(2^53 − 1) with a loud
+  error rather than full 64-bit range (no BigInt yet).
+- Python `IMPORT`, pointers, slices, dictionaries, `sorted` and the
+  Python-style casts work only in the interpreter and Python target.
 
 ## Example: Complete Type-Safe Program
 
