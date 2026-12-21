@@ -462,16 +462,19 @@ Babel currently uses two complementary layers:
 When adding a feature, keep both layers aligned where that feature is represented.
 
 ### Inspecting Generated Code
-The generated code is saved to output files:
-- `output.py` - Python source
-- `output.js` - JavaScript source
-- `output.ts` - TypeScript source
-- `Output.java` - Java source
-- `output.rs` - Rust source
-- `output.c` - C source
-- `output.cpp` - C++ source
+By default the generated program goes to a fresh temporary build directory
+(printed as `Compiled to ...`), so nothing in your folder is created or
+overwritten. To keep it at a path you choose, pass `-o`:
 
-You can examine these files to debug or optimize the generated code.
+```bash
+babel program.bbl c -o program.c
+babel program.bbl python --output program.py
+```
+
+The default names inside the build directory are `output.py`, `output.js`,
+`output.ts`, `Output.java`, `output.rs`, `output.c` and `output.cpp`.
+Unknown flags are errors. A failed compile never runs an executable left
+over from an earlier program.
 
 ---
 

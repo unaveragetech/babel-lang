@@ -5,10 +5,10 @@
 <p align="center">
   <a href="https://github.com/unaveragetech/babel-lang/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/unaveragetech/babel-lang/actions/workflows/ci.yml/badge.svg"></a>
   <a href="LICENSE"><img alt="License: SDUC 1.1" src="https://img.shields.io/badge/license-SDUC%201.1-6d28d9"></a>
-  <img alt="Version 0.1.0" src="https://img.shields.io/badge/version-0.1.0-7c3aed">
+  <img alt="Version 0.2.0" src="https://img.shields.io/badge/version-0.2.0-7c3aed">
   <img alt="Python 3.11+" src="https://img.shields.io/badge/runs%20on-Python%203.11%2B-3776ab?logo=python&logoColor=white">
   <img alt="7 targets" src="https://img.shields.io/badge/compiles%20to-7%20languages-2563eb">
-  <img alt="Conformance 73/73" src="https://img.shields.io/badge/conformance-73%2F73%20per%20target-16a34a">
+  <img alt="Conformance 78/78" src="https://img.shields.io/badge/conformance-78%2F78%20per%20target-16a34a">
   <img alt="Syntax: English-like" src="https://img.shields.io/badge/syntax-English--like-f59e0b">
   <a href="docs/BABEL_USER_GUIDE.md"><img alt="Docs" src="https://img.shields.io/badge/docs-read%20the%20guide-0ea5e9"></a>
 </p>
@@ -79,7 +79,10 @@ babel run hello.bbl          # just run it
 babel check hello.bbl        # look for mistakes (--strict for more)
 babel hello.bbl js           # translate to JavaScript, run the result
 babel hello.bbl rust         # ...or Rust, Python, TypeScript, Java, C, C++
+babel hello.bbl c -o hello.c # keep the generated program at a path you choose
 ```
+
+Without `-o`, the generated program goes to a fresh temporary build directory — nothing in your folder is created or overwritten, and a failed compile never runs a stale executable from an earlier program. Unknown flags are errors, not silently ignored.
 
 Prefer clicking to typing? `pip install "babel-lang[ide] @ git+https://github.com/unaveragetech/babel-lang"`, then `babel ide` for the browser editor. (From an installed wheel the editor, run and check work; the Docs tab and docs-grounded AI tutor need a clone, since the docs ship in the repo and source distribution, not the wheel.)
 
@@ -146,7 +149,9 @@ print CALL acct.describe        # Mina has 110
 - `"Total: " + 5` is `"Total: 5"`. Plus joins text when text is involved, adds when it's all numbers.
 - `3.0` prints as `3`. `true` prints as `true`. A list prints as `[1, 2, 3]`.
 - `-7 % 3` is `2`, the way a clock works, not `-1`.
-- Whole numbers are 64-bit on every compiled target, so `1 to 3000000` adds up correctly instead of wrapping around.
+- Whole numbers are signed 64-bit, so `1 to 3000000` adds up correctly instead of wrapping around. JavaScript and TypeScript are the honest exception: their numbers are exact only up to ±(2^53 − 1), so Babel refuses a bigger literal there and errors if arithmetic would cross that line, instead of quietly rounding your answer.
+- Mistakes are errors everywhere, the same errors: whole-number overflow, dividing by zero (decimals included — no infinity), and reading past the end of a list all stop the program on every target instead of printing a wrong value.
+- `[1, 2] + [3]` is `[1, 2, 3]`. A negative exponent worked out at run time (`n = -1`, then `2 ** n`) is `0.5` on every target.
 
 ---
 
@@ -164,19 +169,19 @@ Most "compile to X" tools give you a rough translation and wish you luck. Babel 
 
 > **A Babel program means exactly one thing, and every target must agree with it.**
 
-So Babel keeps one reference answer (its own interpreter), and a **conformance suite** of 76 small programs that check every language, on every push, against that answer — plus a fuzzer (`python tools/fuzz.py`) that generates random programs, functions and classes included, and holds every target to the same answer. Division, text joining, negative remainders, how a list is printed, whether two variables share an object. All of it. Today:
+So Babel keeps one reference answer (its own interpreter), and a **conformance suite** of 81 small programs that check every language, on every push, against that answer — plus a fuzzer (`python tools/fuzz.py`) that generates random programs, functions and classes included, and holds every target to the same answer. Division, text joining, negative remainders, how a list is printed, whether two variables share an object. All of it. Today:
 
 | target | passes |
 |---|---|
-| Python | 76 / 76 |
-| JavaScript | 73 / 73 |
-| TypeScript | 73 / 73 |
-| Java | 73 / 73 |
-| Rust | 73 / 73 |
-| C | 73 / 73 |
-| C++ | 73 / 73 |
+| Python | 81 / 81 |
+| JavaScript | 78 / 78 |
+| TypeScript | 78 / 78 |
+| Java | 78 / 78 |
+| Rust | 78 / 78 |
+| C | 78 / 78 |
+| C++ | 78 / 78 |
 
-(Three of the 76 use Python-only features like pointers and dictionaries, so the other targets skip them.)
+(Three of the 81 use Python-only features like pointers and dictionaries, so the other targets skip them.)
 
 That is why writing Babel is calm. You describe the idea once; the details that differ between languages (how Rust wants ownership spelled, how C wants memory managed, what Java does with a decimal) are Babel's problem, not yours.
 
@@ -201,7 +206,7 @@ function grade(score) {
 </td><td>
 
 ```rust
-fn grade(mut score: i32) -> String {
+fn grade(mut score: i64) -> String {
     if ((score >= 90)) {
         return String::from("A");
     } else if ((score >= 80)) {
@@ -262,7 +267,7 @@ python tools/conformance.py          # the matrix above
 python tools/fuzz.py --count 60      # random programs, every target
 ```
 
-The conformance run needs the compilers for the targets you want to check (Node, a JDK, gcc/g++). Targets whose tools aren't installed are skipped.
+The conformance run needs the compilers for the targets you want to check (Node, a JDK, gcc/g++). Verification fails closed: a missing compiler, a skipped check or a short count is a failure, not a pass — pass `--allow-skip` only when you deliberately want to tolerate a missing toolchain. The same goes for the fuzzer: `--count 0` verifies nothing and is an error.
 
 ### One-step setup: no hunting for compilers
 

@@ -133,23 +133,36 @@ print a = b      COMMENT true
 
 ## 6. "What happens at the edges?"
 
-This is the part most language tours skip.
+This is the part most language tours skip. Babel has one **error contract**:
+the same mistake stops the program on every target. The message wording may
+differ; silently printing a wrong value may not happen.
 
 **Newcomer:** Dividing by zero?
 
-**Builder:** The interpreter stops and tells you the line. The translations do not all do this: some stop with their own message, and some (decimal division in particular) carry on with "infinity". Don't rely on it either way; check before dividing.
+**Builder:** An error, everywhere — whole numbers and decimals alike. There
+is no infinity answer. The same goes for remainder by zero and zero raised
+to a negative power.
 
 **Newcomer:** Very large numbers?
 
-**Builder:** Whole numbers are 64-bit. The interpreter stops with `number too large` beyond that. The compiled targets do not check: they wrap around or fail in their own way. JavaScript and TypeScript are exact only up to about 9 quadrillion (2^53).
+**Builder:** Whole numbers are signed 64-bit. Arithmetic that would leave
+that range — `+`, `-`, `*`, `**`, negating the smallest value — is an
+overflow error on every target, checked in the generated code (C and C++
+use the compiler's overflow builtins, never undefined wrap-around).
+JavaScript and TypeScript are the honest exception: their numbers are exact
+only up to ±(2^53 − 1), so a bigger literal is refused when translating,
+and arithmetic that would cross that line errors at run time instead of
+rounding. Decimal results must stay finite; an infinite or not-a-number
+result is an error too.
 
 **Newcomer:** Reading past the end of a list?
 
-**Builder:** The interpreter, C and C++ stop with an error, and Java and Rust stop on their own. JavaScript and TypeScript stop too, except when the position is written as a plain number such as `xs[7]`, where they hand back "undefined" and keep going.
+**Builder:** An error, everywhere — including JavaScript and TypeScript
+with a plain written position like `xs[7]`. No "undefined" leaks through.
 
 **Newcomer:** `xs[-1]`?
 
-**Builder:** The last item, on every target. `-2` is the one before it, and it works for writing (`SET xs[-1] TO 9`) and for text. It reads the way people talk: "the last one".
+**Builder:** The last item, on every target. `-2` is the one before it, and it works for writing (`SET xs[-1] TO 9`) and for text. It reads the way people talk: "the last one". (The low-level `MEM_GET`/`MEM_SET` buffers are different: their positions start at 0 and negative is out of range.)
 
 **Newcomer:** Emoji and accented letters?
 
@@ -161,7 +174,22 @@ This is the part most language tours skip.
 
 **Newcomer:** `2 ** n` where `n` turns out negative?
 
-**Builder:** Writing a negative exponent directly, `2 ** -1`, gives `0.5` everywhere. A negative value that only appears while running is not handled on the compiled targets.
+**Builder:** `0.5` when `n` is -1, on every target, whether the exponent is
+written directly or only appears while running. A power with no real-number
+answer, like a negative base to a fractional exponent, is an error.
+
+**Newcomer:** Adding two lists?
+
+**Builder:** `[1, 2] + [3]` is `[1, 2, 3]`, a new list; the originals are
+unchanged. Adding a list to a non-list is an error, caught while checking
+where the types are known.
+
+**Newcomer:** Changing a list while looping over it?
+
+**Builder:** Loop bounds are worked out once, before the first iteration,
+and for-each walks a snapshot. Appending inside the body does not extend
+the loop on any target. Arguments are likewise worked out left to right,
+in the order you wrote them.
 
 **Newcomer:** Pointers, dictionaries, imports?
 
@@ -169,7 +197,10 @@ This is the part most language tours skip.
 
 **Newcomer:** Memory?
 
-**Builder:** Generated C never frees what it allocates. Fine for short programs, wrong for long-running ones.
+**Builder:** Generated C registers every allocation in an arena and frees
+them all when the program exits, which is enough for LeakSanitizer to run
+clean in CI. It is still not a garbage collector: a long-running program
+that allocates forever will grow. C++ uses RAII and shared pointers.
 
 ## 7. "When should I not use it?"
 
@@ -179,10 +210,11 @@ This is the part most language tours skip.
 
 **Builder:** Honest list:
 
-- what division by zero and out-of-range access should do on every target;
 - whether true/false should be usable as numbers;
 - standard input and files, which don't exist yet;
-- freeing memory in the C target.
+- real memory management in the C target beyond the exit-time arena;
+- whether JavaScript/TypeScript should get full 64-bit integers via BigInt,
+  or keep the loud refusal past 2^53.
 
 **Newcomer:** You're telling me the flaws.
 

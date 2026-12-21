@@ -1,23 +1,29 @@
 # Babel Language Support Matrix
 
 What each target supports, as measured by the conformance suite
-(`tests/conformance/`, 76 programs; see [CONFORMANCE_GAPS.md](CONFORMANCE_GAPS.md)
+(`tests/conformance/`, 81 programs; see [CONFORMANCE_GAPS.md](CONFORMANCE_GAPS.md)
 for the per-case matrix). Every case must print exactly what the reference
 interpreter prints.
 
 | Target | Conformance | Notes |
 |---|---|---|
-| Python | 76 / 76 | Also the only target with `IMPORT`, pointers, slices and dictionaries |
-| JavaScript | 73 / 73 | 3 Python-only cases skipped |
-| TypeScript | 73 / 73 | Compiled with `tsc --strict` in CI |
-| Java | 73 / 73 | |
-| Rust | 73 / 73 | |
-| C | 73 / 73 | Also run under ASan/UBSan in CI |
-| C++ | 73 / 73 | Also run under ASan/UBSan in CI |
+| Python | 81 / 81 | Also the only target with `IMPORT`, pointers, slices and dictionaries |
+| JavaScript | 78 / 78 | 3 Python-only cases skipped |
+| TypeScript | 78 / 78 | Compiled with `tsc --strict` in CI |
+| Java | 78 / 78 | |
+| Rust | 78 / 78 | |
+| C | 78 / 78 | Also run under ASan/UBSan/LeakSanitizer in CI |
+| C++ | 78 / 78 | Also run under ASan/UBSan/LeakSanitizer in CI |
 
 ## Supported on every target
 
-- Arithmetic (true division, clock-style modulo, 64-bit whole numbers on compiled targets)
+- Arithmetic (true division, clock-style modulo, signed 64-bit whole numbers;
+  JavaScript/TypeScript exact to ±(2^53 − 1) and loudly refusing beyond it)
+- One error contract: overflow, division/remainder by zero (decimals included)
+  and out-of-bounds indexing stop the program on every target
+- List concatenation (`[1, 2] + [3]`), runtime negative exponents (`2 ** n`
+  with `n = -1` is `0.5`), left-to-right argument evaluation, loop bounds
+  captured once and for-each over a snapshot
 - Text: joining with `+`, comparison, character indexing (Unicode, negative positions from the end)
 - Lists: literals, nested lists, lists of objects, shared-reference mutation through parameters, value equality
 - `if` / `else if` / `else`, `while`, counted `for`, `for each`, `break` / `continue`
@@ -40,25 +46,30 @@ that starts empty and is never filled in the same program.
 Translating a program that uses these to another target is refused with a
 message, rather than producing code that behaves differently.
 
-## Known edges where targets still differ
+## Known edges
 
-Documented in full in the [Blue Paper](BLUE_PAPER.md), section 6:
+Documented in full in the [Blue Paper](BLUE_PAPER.md), section 6. The error
+contract above is implemented on every target and covered by negative tests
+(`tests/test_error_contract.py`): each error program must fail everywhere,
+not print a wrong value. Remaining honest limits:
 
-- Division by zero: the interpreter stops with a line number; some targets
-  stop with their own message, decimal division may produce infinity.
-- Whole numbers past 64 bits: the interpreter stops; compiled targets wrap
-  unchecked. JavaScript/TypeScript are exact only up to 2^53.
-- Out-of-range list access stops everywhere except a literal index in
-  JavaScript/TypeScript (`xs[7]` yields `undefined`).
-- Generated C does not free what it allocates — fine for short programs,
-  wrong for long-running ones.
+- JavaScript/TypeScript whole numbers stop at ±(2^53 − 1) with a loud error
+  rather than full 64-bit range (no BigInt yet).
+- Generated C frees through an exit-time arena (LeakSanitizer-clean in CI),
+  which is not a garbage collector for long-running programs.
+- Very large decimal values may print in different formats per target; the
+  value is finite and equal, the spelling may differ.
 
 ## IDE
 
 The browser IDE (`babel ide`, or `python start_ide.py` in a clone) runs programs with
 `BABEL_RESTRICT_IMPORTS=1`: `IMPORT` is limited to a safe standard-library
-allowlist (math, random, statistics, datetime, time, json, re, string,
-itertools, collections) and `IMPORT BABEL` is refused. The IDE server only
-answers requests from localhost and refuses cross-origin requests, since it
-executes the programs it is sent. Running from the command line has no such
+allowlist (math, random, statistics, datetime, time, json, re,
+itertools, collections) and `IMPORT BABEL` is refused; `str.format` and
+`string.Formatter` are also refused, since format specs can reach private
+attributes. The allowlist is a seatbelt, not a sandbox: allowed modules can
+still burn CPU (`re`, `itertools`, `time.sleep`), bounded by the IDE's run
+timeout. The IDE server only answers requests from localhost and requires
+exact same-origin (scheme, host and port) when an `Origin` header is
+present, since it executes the programs it is sent. Running from the command line has no such
 restriction: a Babel program there is as trusted as a Python program.

@@ -4254,5 +4254,285 @@
   "expected": "[11, 12, 13]\n[22, 24, 26]",
   "actual": "[11, 12, 13]\n[22, 24, 26]",
   "error": ""
+ },
+ {
+  "case": "77_loop_bounds_captured",
+  "target": "python",
+  "code": "ok",
+  "expected": "1\n2\n3\n6\n0\n1\n2\n1",
+  "actual": "1\n2\n3\n6\n0\n1\n2\n1",
+  "error": ""
+ },
+ {
+  "case": "77_loop_bounds_captured",
+  "target": "js",
+  "code": "ok",
+  "expected": "1\n2\n3\n6\n0\n1\n2\n1",
+  "actual": "1\n2\n3\n6\n0\n1\n2\n1",
+  "error": ""
+ },
+ {
+  "case": "77_loop_bounds_captured",
+  "target": "ts",
+  "code": "ok",
+  "expected": "1\n2\n3\n6\n0\n1\n2\n1",
+  "actual": "1\n2\n3\n6\n0\n1\n2\n1",
+  "error": ""
+ },
+ {
+  "case": "77_loop_bounds_captured",
+  "target": "java",
+  "code": "ok",
+  "expected": "1\n2\n3\n6\n0\n1\n2\n1",
+  "actual": "1\n2\n3\n6\n0\n1\n2\n1",
+  "error": ""
+ },
+ {
+  "case": "77_loop_bounds_captured",
+  "target": "rust",
+  "code": "ok",
+  "expected": "1\n2\n3\n6\n0\n1\n2\n1",
+  "actual": "1\n2\n3\n6\n0\n1\n2\n1",
+  "error": ""
+ },
+ {
+  "case": "77_loop_bounds_captured",
+  "target": "c",
+  "code": "ok",
+  "expected": "1\n2\n3\n6\n0\n1\n2\n1",
+  "actual": "1\n2\n3\n6\n0\n1\n2\n1",
+  "error": ""
+ },
+ {
+  "case": "77_loop_bounds_captured",
+  "target": "cpp",
+  "code": "ok",
+  "expected": "1\n2\n3\n6\n0\n1\n2\n1",
+  "actual": "1\n2\n3\n6\n0\n1\n2\n1",
+  "error": ""
+ },
+ {
+  "case": "78_argument_order",
+  "target": "python",
+  "code": "ok",
+  "expected": "12\n264\n200",
+  "actual": "12\n264\n200",
+  "error": ""
+ },
+ {
+  "case": "78_argument_order",
+  "target": "js",
+  "code": "ok",
+  "expected": "12\n264\n200",
+  "actual": "12\n264\n200",
+  "error": ""
+ },
+ {
+  "case": "78_argument_order",
+  "target": "ts",
+  "code": "ok",
+  "expected": "12\n264\n200",
+  "actual": "12\n264\n200",
+  "error": ""
+ },
+ {
+  "case": "78_argument_order",
+  "target": "java",
+  "code": "ok",
+  "expected": "12\n264\n200",
+  "actual": "12\n264\n200",
+  "error": ""
+ },
+ {
+  "case": "78_argument_order",
+  "target": "rust",
+  "code": "ok",
+  "expected": "12\n264\n200",
+  "actual": "12\n264\n200",
+  "error": ""
+ },
+ {
+  "case": "78_argument_order",
+  "target": "c",
+  "code": "ok",
+  "expected": "12\n264\n200",
+  "actual": "12\n264\n200",
+  "error": ""
+ },
+ {
+  "case": "78_argument_order",
+  "target": "cpp",
+  "code": "ok",
+  "expected": "12\n264\n200",
+  "actual": "12\n264\n200",
+  "error": ""
+ },
+ {
+  "case": "79_negative_exponent_runtime",
+  "target": "python",
+  "code": "ok",
+  "expected": "0.5\n0.0625\n1\n-8\n1024",
+  "actual": "0.5\n0.0625\n1\n-8\n1024",
+  "error": ""
+ },
+ {
+  "case": "79_negative_exponent_runtime",
+  "target": "js",
+  "code": "ok",
+  "expected": "0.5\n0.0625\n1\n-8\n1024",
+  "actual": "0.5\n0.0625\n1\n-8\n1024",
+  "error": ""
+ },
+ {
+  "case": "79_negative_exponent_runtime",
+  "target": "ts",
+  "code": "ok",
+  "expected": "0.5\n0.0625\n1\n-8\n1024",
+  "actual": "0.5\n0.0625\n1\n-8\n1024",
+  "error": ""
+ },
+ {
+  "case": "79_negative_exponent_runtime",
+  "target": "java",
+  "code": "ok",
+  "expected": "0.5\n0.0625\n1\n-8\n1024",
+  "actual": "0.5\n0.0625\n1\n-8\n1024",
+  "error": ""
+ },
+ {
+  "case": "79_negative_exponent_runtime",
+  "target": "rust",
+  "code": "ok",
+  "expected": "0.5\n0.0625\n1\n-8\n1024",
+  "actual": "0.5\n0.0625\n1\n-8\n1024",
+  "error": ""
+ },
+ {
+  "case": "79_negative_exponent_runtime",
+  "target": "c",
+  "code": "ok",
+  "expected": "0.5\n0.0625\n1\n-8\n1024",
+  "actual": "0.5\n0.0625\n1\n-8\n1024",
+  "error": ""
+ },
+ {
+  "case": "79_negative_exponent_runtime",
+  "target": "cpp",
+  "code": "ok",
+  "expected": "0.5\n0.0625\n1\n-8\n1024",
+  "actual": "0.5\n0.0625\n1\n-8\n1024",
+  "error": ""
+ },
+ {
+  "case": "80_list_concat",
+  "target": "python",
+  "code": "ok",
+  "expected": "[1, 2, 3, 4]\n[a, b, c]\n[[1], [2], [3]]\n[1]\n[1, 2]\n[7]\n3",
+  "actual": "[1, 2, 3, 4]\n[a, b, c]\n[[1], [2], [3]]\n[1]\n[1, 2]\n[7]\n3",
+  "error": ""
+ },
+ {
+  "case": "80_list_concat",
+  "target": "js",
+  "code": "ok",
+  "expected": "[1, 2, 3, 4]\n[a, b, c]\n[[1], [2], [3]]\n[1]\n[1, 2]\n[7]\n3",
+  "actual": "[1, 2, 3, 4]\n[a, b, c]\n[[1], [2], [3]]\n[1]\n[1, 2]\n[7]\n3",
+  "error": ""
+ },
+ {
+  "case": "80_list_concat",
+  "target": "ts",
+  "code": "ok",
+  "expected": "[1, 2, 3, 4]\n[a, b, c]\n[[1], [2], [3]]\n[1]\n[1, 2]\n[7]\n3",
+  "actual": "[1, 2, 3, 4]\n[a, b, c]\n[[1], [2], [3]]\n[1]\n[1, 2]\n[7]\n3",
+  "error": ""
+ },
+ {
+  "case": "80_list_concat",
+  "target": "java",
+  "code": "ok",
+  "expected": "[1, 2, 3, 4]\n[a, b, c]\n[[1], [2], [3]]\n[1]\n[1, 2]\n[7]\n3",
+  "actual": "[1, 2, 3, 4]\n[a, b, c]\n[[1], [2], [3]]\n[1]\n[1, 2]\n[7]\n3",
+  "error": ""
+ },
+ {
+  "case": "80_list_concat",
+  "target": "rust",
+  "code": "ok",
+  "expected": "[1, 2, 3, 4]\n[a, b, c]\n[[1], [2], [3]]\n[1]\n[1, 2]\n[7]\n3",
+  "actual": "[1, 2, 3, 4]\n[a, b, c]\n[[1], [2], [3]]\n[1]\n[1, 2]\n[7]\n3",
+  "error": ""
+ },
+ {
+  "case": "80_list_concat",
+  "target": "c",
+  "code": "ok",
+  "expected": "[1, 2, 3, 4]\n[a, b, c]\n[[1], [2], [3]]\n[1]\n[1, 2]\n[7]\n3",
+  "actual": "[1, 2, 3, 4]\n[a, b, c]\n[[1], [2], [3]]\n[1]\n[1, 2]\n[7]\n3",
+  "error": ""
+ },
+ {
+  "case": "80_list_concat",
+  "target": "cpp",
+  "code": "ok",
+  "expected": "[1, 2, 3, 4]\n[a, b, c]\n[[1], [2], [3]]\n[1]\n[1, 2]\n[7]\n3",
+  "actual": "[1, 2, 3, 4]\n[a, b, c]\n[[1], [2], [3]]\n[1]\n[1, 2]\n[7]\n3",
+  "error": ""
+ },
+ {
+  "case": "81_for_each_snapshot",
+  "target": "python",
+  "code": "ok",
+  "expected": "1\n2\n[1, 2, 9, 9]\nabc",
+  "actual": "1\n2\n[1, 2, 9, 9]\nabc",
+  "error": ""
+ },
+ {
+  "case": "81_for_each_snapshot",
+  "target": "js",
+  "code": "ok",
+  "expected": "1\n2\n[1, 2, 9, 9]\nabc",
+  "actual": "1\n2\n[1, 2, 9, 9]\nabc",
+  "error": ""
+ },
+ {
+  "case": "81_for_each_snapshot",
+  "target": "ts",
+  "code": "ok",
+  "expected": "1\n2\n[1, 2, 9, 9]\nabc",
+  "actual": "1\n2\n[1, 2, 9, 9]\nabc",
+  "error": ""
+ },
+ {
+  "case": "81_for_each_snapshot",
+  "target": "java",
+  "code": "ok",
+  "expected": "1\n2\n[1, 2, 9, 9]\nabc",
+  "actual": "1\n2\n[1, 2, 9, 9]\nabc",
+  "error": ""
+ },
+ {
+  "case": "81_for_each_snapshot",
+  "target": "rust",
+  "code": "ok",
+  "expected": "1\n2\n[1, 2, 9, 9]\nabc",
+  "actual": "1\n2\n[1, 2, 9, 9]\nabc",
+  "error": ""
+ },
+ {
+  "case": "81_for_each_snapshot",
+  "target": "c",
+  "code": "ok",
+  "expected": "1\n2\n[1, 2, 9, 9]\nabc",
+  "actual": "1\n2\n[1, 2, 9, 9]\nabc",
+  "error": ""
+ },
+ {
+  "case": "81_for_each_snapshot",
+  "target": "cpp",
+  "code": "ok",
+  "expected": "1\n2\n[1, 2, 9, 9]\nabc",
+  "actual": "1\n2\n[1, 2, 9, 9]\nabc",
+  "error": ""
  }
 ]

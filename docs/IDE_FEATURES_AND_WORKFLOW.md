@@ -55,8 +55,13 @@ The Playground supports:
 ## Safety
 
 The IDE server executes the programs it is sent, so it only answers
-requests from localhost and refuses cross-origin requests — other websites
-cannot drive it while it is running. Programs run with
-`BABEL_RESTRICT_IMPORTS=1`: `IMPORT` is limited to a safe standard-library
-allowlist and `IMPORT BABEL` file modules are refused. For unrestricted
-imports, run the program from the command line.
+requests from localhost and requires exact same-origin (scheme, host and
+port must match the request) when an `Origin` header is present — other
+websites, and other local servers on different ports, cannot drive it while
+it is running. Programs run with `BABEL_RESTRICT_IMPORTS=1`: `IMPORT` is
+limited to a standard-library allowlist (math, random, statistics,
+datetime, time, json, re, itertools, collections), `IMPORT BABEL` file
+modules are refused, and `str.format`/`string.Formatter` are refused
+because format specs can reach private attributes. The allowlist is not a
+sandbox: allowed modules can still burn CPU, bounded by the run timeout.
+For unrestricted imports, run the program from the command line.

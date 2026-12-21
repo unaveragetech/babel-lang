@@ -1,6 +1,6 @@
 # Babel conformance gaps
 
-76 cases x 7 targets.
+81 cases x 7 targets.
 
 | case | python | js | ts | java | rust | c | cpp |
 |---|---|---|---|---|---|---|---|
@@ -80,6 +80,11 @@
 | 74_negative_positions | ok | ok | ok | ok | ok | ok | ok |
 | 75_write_only_position | ok | ok | ok | ok | ok | ok | ok |
 | 76_loop_bound_reads_mutated_list | ok | ok | ok | ok | ok | ok | ok |
+| 77_loop_bounds_captured | ok | ok | ok | ok | ok | ok | ok |
+| 78_argument_order | ok | ok | ok | ok | ok | ok | ok |
+| 79_negative_exponent_runtime | ok | ok | ok | ok | ok | ok | ok |
+| 80_list_concat | ok | ok | ok | ok | ok | ok | ok |
+| 81_for_each_snapshot | ok | ok | ok | ok | ok | ok | ok |
 
 ## Failures by target
 
