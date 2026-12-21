@@ -1,4 +1,4 @@
-# Unilingua
+![Unilingua: write a program once, in plain English-like syntax. Every target has to give the same answer.](docs/img/banner.svg)
 
 I'm Jesse. I built this because I kept writing the same small program in
 different languages and getting slightly different answers each time.
@@ -89,6 +89,8 @@ comes to 671 checks. A fuzzer generates random programs and does the
 same. CI runs all of it on every push, with sanitizers on the C and C++
 output.
 
+![Diagram: your program goes to the interpreter, which is the reference answer, then through the typer to seven targets, with the conformance suite and fuzzer checking them](docs/img/architecture.svg)
+
 On top of that, I ran six rounds of outside expert review. I would
 bundle the whole repo, hand it over, and get back a list of ways it was
 wrong. Every round came back "conditional pass," which is a polite way
@@ -106,6 +108,8 @@ of saying *not yet*. Some of what those rounds caught:
 
 The findings got fixed and added to the suite, so the suite is partly a
 museum of my mistakes. That's fine. That's what it's for.
+
+![Conformance checks at 0.6.0: Python 99/99, JavaScript and TypeScript 94/99, Java, Rust, C and C++ 96/99, 671 checks all agreeing](docs/img/conformance.svg)
 
 ## The language, briefly
 
@@ -157,6 +161,8 @@ renamed it. Old `.bbl` files still run.
   are real programs.
 
 ## Tests
+
+![Conformance programs by release: 57 early, then 81, 84, 90, 93, and 99 at 0.6](docs/img/growth.svg)
 
 ```bash
 pip install -e ".[dev]"
