@@ -16,7 +16,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
-from babel_typer import BOOL, FLOAT, INT, STRING, VOID, FuncInfo, Typer, TypeProblem, analyze, finalize, tree
+from babel_typer import BOOL, FLOAT, INT, NUMBER, STRING, VOID, FuncInfo, Typer, TypeProblem, analyze, finalize, tree
 
 
 class CodegenError(Exception):
@@ -125,16 +125,29 @@ class Emitter:
         return f"_{prefix}{self._tmp_count}"
 
     def gate(self, helpers: dict[str, list[str]], body: str) -> list[str]:
-        """The helper definitions (in declared order) that the program text actually uses."""
+        """The helper definitions (in declared order) that the program text actually uses.
+
+        A block is pulled in when the program (or an already-pulled block)
+        mentions the block's key or any helper name the block defines or
+        references, so multi-function blocks (the NUMBER operations) are
+        found by whichever of their functions the program calls.
+        """
+        aliases = {
+            name: {name} | set(re.findall(r"\b(?:_babel_\w+|MEM_\w+|BABEL_\w+)\b",
+                                           "\n".join(lines)))
+            for name, lines in helpers.items()
+        }
         needed: list[str] = []
         changed = True
         while changed:
             changed = False
+            text = body + "\n" + "\n".join(line for n in needed for line in helpers[n])
+            mentioned = set(re.findall(r"\b(?:_babel_\w+|MEM_\w+|BABEL_\w+)\b", text))
             for name in helpers:
                 if name in needed:
                     continue
-                text = body + "\n" + "\n".join(line for n in needed for line in helpers[n])
-                if re.search(rf"(?<![\w]){re.escape(name)}(?![\w])", text):
+                if name in text and re.search(rf"(?<![\w]){re.escape(name)}(?![\w])", text) \
+                        or aliases[name] & mentioned:
                     needed.append(name)
                     changed = True
         return [line for name in helpers if name in needed for line in helpers[name]]
@@ -160,8 +173,11 @@ class Emitter:
         self.w("continue;")
 
     def s_ReturnStmt(self, s: Any) -> None:
-        if s.expr:
-            self.w(f"return {self.coerce(self.expr(tree(s.expr)), self.tt(tree(s.expr)), self.scope.ret)};")
+        if s.expr and self.scope.ret == VOID:
+            self.w(f"{self.expr(tree(s.expr))};")
+            self.w("return;")
+        elif s.expr:
+            self.w(f"return {self.val(tree(s.expr), self.scope.ret)};")
         else:
             self.w("return;")
 
@@ -261,6 +277,8 @@ class Emitter:
             return self.int64_min()
         if n[1] == "-" and self.tt(n[2]) == INT:
             return self.neg_int(self.expr(n[2]))
+        if n[1] == "-" and self.tt(n[2]) == NUMBER:
+            return self.num_neg(self.expr(n[2]))
         return f"({n[1]}{self.expr(n[2])})"
 
     def int64_min(self) -> str:
@@ -297,14 +315,33 @@ class Emitter:
         return "(" + " && ".join(parts) + ")"
 
     def compare_codes(self, op: str, left: tuple, a: str, right: tuple, b: str) -> str:
+        lt, rt = self.tt(left), self.tt(right)
         if op in ("in", "not in"):
-            rt = self.tt(right)
+            if rt != STRING and is_list(rt):
+                a = self.coerce(a, lt, rt[1])
             code = self.str_contains(b, a) if rt == STRING else self.contains(b, rt, a)
             return code if op == "in" else f"(!{code})"
-        if op in ("==", "!=") and is_list(self.tt(left)):
+        if op in ("==", "!=") and is_list(lt):
+            if is_list(rt) and lt != rt:
+                if self._list_convertible(rt, lt):
+                    b = self.coerce(b, rt, lt)
+                elif self._list_convertible(lt, rt):
+                    a = self.coerce(a, lt, rt)
+                else:
+                    return "false" if op == "==" else "true"
             code = self.list_eq_codes(left, a, b)
             return code if op == "==" else f"(!{code})"
+        if NUMBER in (lt, rt):
+            return self.num_compare(op, a, lt, b, rt)
         return f"({a} {self.cmp_op(op)} {b})"
+
+    @staticmethod
+    def _list_convertible(src: Any, dst: Any) -> bool:
+        se, de = src[1], dst[1]
+        if (se, de) in ((INT, FLOAT), (INT, NUMBER), (FLOAT, NUMBER),
+                        (NUMBER, INT), (NUMBER, FLOAT)):
+            return True
+        return is_list(se) and is_list(de) and Emitter._list_convertible(se, de)
 
     def list_eq_codes(self, left: tuple, a: str, b: str) -> str:
         return f"_babel_eq({a}, {b})"
@@ -338,10 +375,14 @@ class Emitter:
                 raise CodegenError("a list can only be added to another list (or joined to text)")
             return self.sequenced([(l, None), (r, None)],
                                   lambda c: self.list_concat(c[0], c[1], lt))
-        if op == "**" and self.tt(n) == FLOAT:
-            rt = FLOAT  # a runtime exponent can go negative: 2 ** -1 is 0.5
         def build(c: list) -> str:
             a, b = c
+            # A runtime whole-number exponent makes the result a `number`:
+            # exact whole when the exponent is non-negative, decimal when
+            # it is negative. Never a float approximation of a whole power.
+            if NUMBER in (lt, rt) or self.tt(n) == NUMBER \
+                    or (op == "**" and lt == INT and rt == INT):
+                return self.num_bin(op, a, lt, b, rt)
             if op == "/":
                 return self.div(a, lt, b, rt)
             if op == "%":
@@ -360,8 +401,81 @@ class Emitter:
     def x_list(self, n: tuple) -> str:
         raise NotImplementedError
 
+    # -- the annotation contract, as code ------------------------------------
+    # A written annotation is enforced, not advisory and not coercive.
+    # coerce() is called at every assignment, argument, return, append and
+    # index store, so an incompatible value becomes a runtime error on
+    # every target instead of a silent conversion. The one widening is a
+    # whole number where a decimal (or a `number`) is declared.
     def coerce(self, code: str, src: Any, dst: Any) -> str:
+        if dst is None or src is None or src == dst:
+            return code
+        if dst == NUMBER and src == INT:
+            return self.num_from_int(code)
+        if dst == NUMBER and src == FLOAT:
+            return self.num_from_float(code)
+        if dst == INT and src == NUMBER:
+            return self.num_to_int(code)
+        if dst == FLOAT and src == NUMBER:
+            return self.num_to_float(code)
+        if dst == FLOAT and src == INT:
+            return self.int_to_float(code)
+        if is_list(dst) and is_list(src):
+            return self.list_coerce(code, src, dst)
+        return self.bad_value(code, dst, self._bad_msg(src, dst))
+
+    @staticmethod
+    def _type_label(t: Any) -> str:
+        if is_list(t):
+            return f"array[{Emitter._type_label(t[1])}]"
+        if is_obj(t):
+            return t[1]
+        return str(t)
+
+    def _bad_msg(self, src: Any, dst: Any) -> str:
+        return (f"type error: expected {self._type_label(dst)} "
+                f"but got {self._type_label(src)} (annotations are enforced, not converted)")
+
+    def list_coerce(self, code: str, src: Any, dst: Any) -> str:
+        # Element types differ (array[int] where array[float] is declared):
+        # dynamic targets check/convert elementwise; typed targets override.
         return code
+
+    def int_to_float(self, code: str) -> str:
+        return code
+
+    def bad_value(self, code: str, dst: Any, msg: str) -> str:
+        return f"_babel_bad({code}, {self.str_lit(msg)})"
+
+    # NUMBER hooks; defaults are the dynamic (JS) spelling.
+    def num_from_int(self, code: str) -> str:
+        return code
+
+    def num_from_float(self, code: str) -> str:
+        return code
+
+    def num_to_int(self, code: str) -> str:
+        return f"_babel_require_int({code})"
+
+    def num_to_float(self, code: str) -> str:
+        return code
+
+    def num_bin(self, op: str, a: str, lt: Any, b: str, rt: Any) -> str:
+        name = {"+": "_babel_nadd", "-": "_babel_nsub", "*": "_babel_nmul",
+                "/": "_babel_div", "%": "_babel_nmod", "**": "_babel_npow"}[op]
+        return f"{name}({a}, {b})"
+
+    def num_compare(self, op: str, a: str, lt: Any, b: str, rt: Any) -> str:
+        return f"({a} {self.cmp_op(op)} {b})"
+
+    def num_neg(self, a: str) -> str:
+        return f"_babel_nneg({a})"
+
+    def num_abs(self, a: str) -> str:
+        return f"_babel_nabs({a})"
+
+    def num_minmax(self, fname: str, codes: list, types: list) -> str:
+        return f"_babel_n{fname}({', '.join(codes)})"
 
     def val(self, node: tuple, dst: Any) -> str:
         """The value of `node` where a `dst` is expected (an empty [] takes the target's list type)."""
@@ -429,7 +543,7 @@ class JsEmitter(Emitter):
 
     # -- types ---------------------------------------------------------------
     def tn(self, t: Any) -> str:
-        if t == INT or t == FLOAT:
+        if t in (INT, FLOAT, NUMBER):
             return "number"
         if t == STRING:
             return "string"
@@ -465,7 +579,7 @@ class JsEmitter(Emitter):
         )
 
     def default(self, t: Any) -> str:
-        if t in (INT, FLOAT):
+        if t in (INT, FLOAT, NUMBER):
             return "0"
         if t == STRING:
             return '""'
@@ -531,6 +645,7 @@ class JsEmitter(Emitter):
             ],
             "_babel_at": [
                 f"function _babel_at{'<T>' if self.typed else ''}(list{': T[]' if self.typed else ''}, i{n}){': T' if self.typed else ''} {{",
+                "    if (!Number.isInteger(i)) { throw new Error('a list position must be a whole number'); }",
                 "    const k = i < 0 ? list.length + i : i;",
                 "    if (k < 0 || k >= list.length) { throw new Error('list position ' + i + ' is out of range'); }",
                 "    return list[k];",
@@ -538,6 +653,7 @@ class JsEmitter(Emitter):
             ],
             "_babel_put": [
                 f"function _babel_put{'<T>' if self.typed else ''}(list{': T[]' if self.typed else ''}, i{n}, value{': T' if self.typed else ''}){': void' if self.typed else ''} {{",
+                "    if (!Number.isInteger(i)) { throw new Error('a list position must be a whole number'); }",
                 "    const k = i < 0 ? list.length + i : i;",
                 "    if (k < 0 || k >= list.length) { throw new Error('list position ' + i + ' is out of range'); }",
                 "    list[k] = value;",
@@ -597,14 +713,39 @@ class JsEmitter(Emitter):
             "_babel_range": [
                 f"function _babel_range(start{n}, end{n}, step{n} = 1){nl} {{",
                 f"    const values{nl} = [];",
+                "    if (!Number.isInteger(start) || !Number.isInteger(end) || !Number.isInteger(step)) { throw new Error('RANGE bounds must be whole numbers'); }",
                 "    if (step === 0) { throw new Error('RANGE step cannot be 0'); }",
                 "    for (let v = start; step > 0 ? v <= end : v >= end; ) { values.push(v); if (step > 0 ? v > end - step : v < end - step) { break; } v += step; }",
                 "    return values;",
                 "}",
             ],
-            "MEM_NEW": [f"function MEM_NEW(size{n}){nl} {{ return new Array(size).fill(0); }}"],
-            "MEM_GET": [f"function MEM_GET(buf{nl}, idx{n}){n} {{ if (idx < 0 || idx >= buf.length) {{ throw new Error('MEM_GET position ' + idx + ' is out of range'); }} return buf[idx]; }}"],
-            "MEM_SET": [f"function MEM_SET(buf{nl}, idx{n}, value{n}){n} {{ if (idx < 0 || idx >= buf.length) {{ throw new Error('MEM_SET position ' + idx + ' is out of range'); }} buf[idx] = value; return value; }}"],
+            "MEM_NEW": [f"function MEM_NEW(size{n}){nl} {{ if (!Number.isInteger(size)) {{ throw new Error('MEM_NEW size must be a whole number'); }} if (size < 0) {{ throw new Error('MEM_NEW size cannot be negative'); }} return new Array(size).fill(0); }}"],
+            "MEM_GET": [f"function MEM_GET(buf{nl}, idx{n}){n} {{ if (!Number.isInteger(idx)) {{ throw new Error('MEM_GET position must be a whole number'); }} if (idx < 0 || idx >= buf.length) {{ throw new Error('MEM_GET position ' + idx + ' is out of range'); }} return buf[idx]; }}"],
+            "MEM_SET": [f"function MEM_SET(buf{nl}, idx{n}, value{n}){n} {{ if (!Number.isInteger(idx)) {{ throw new Error('MEM_SET position must be a whole number'); }} if (!Number.isInteger(value)) {{ throw new Error('MEM_SET value must be a whole number'); }} if (idx < 0 || idx >= buf.length) {{ throw new Error('MEM_SET position ' + idx + ' is out of range'); }} buf[idx] = _babel_int(value); return value; }}"],
+            "_babel_bad": [f"function _babel_bad(value{a}, message{s}){a} {{ throw new Error(message); }}"],
+            "_babel_require_int": [
+                f"function _babel_require_int(v{n}){n} {{",
+                "    if (!Number.isInteger(v)) { throw new Error('type error: expected a whole number but got a decimal (annotations are enforced, not converted)'); }",
+                "    return _babel_int(v);",
+                "}",
+            ],
+            "_babel_nadd": [f"function _babel_nadd(a{n}, b{n}){n} {{ return Number.isInteger(a) && Number.isInteger(b) ? _babel_iadd(a, b) : _babel_fadd(a, b); }}"],
+            "_babel_nsub": [f"function _babel_nsub(a{n}, b{n}){n} {{ return Number.isInteger(a) && Number.isInteger(b) ? _babel_isub(a, b) : _babel_fsub(a, b); }}"],
+            "_babel_nmul": [f"function _babel_nmul(a{n}, b{n}){n} {{ return Number.isInteger(a) && Number.isInteger(b) ? _babel_imul(a, b) : _babel_fmul(a, b); }}"],
+            "_babel_nmod": [f"function _babel_nmod(a{n}, b{n}){n} {{ return _babel_mod(a, b); }}"],
+            "_babel_npow": [
+                f"function _babel_npow(a{n}, b{n}){n} {{",
+                "    if (Number.isInteger(a) && Number.isInteger(b)) {",
+                "        if (b >= 0) { return _babel_ipow(a, b); }",
+                "        if (a === 0) { throw new Error('cannot divide by zero (zero to a negative power)'); }",
+                "    }",
+                "    return _babel_pow(a, b);",
+                "}",
+            ],
+            "_babel_nneg": [f"function _babel_nneg(a{n}){n} {{ return Number.isInteger(a) ? _babel_ineg(a) : _babel_finite(-a); }}"],
+            "_babel_nabs": [f"function _babel_nabs(a{n}){n} {{ return Number.isInteger(a) ? _babel_int(Math.abs(a)) : Math.abs(a); }}"],
+            "_babel_nmin": [f"function _babel_nmin(...values{nl}){n} {{ return Math.min(...values); }}"],
+            "_babel_nmax": [f"function _babel_nmax(...values{nl}){n} {{ return Math.max(...values); }}"],
             "MEM_LEN": [f"function MEM_LEN(buf{nl}){n} {{ return buf.length; }}"],
         }
 
@@ -617,6 +758,8 @@ class JsEmitter(Emitter):
         self.level += 1
         self.locals_of(info)
         self.block(info.node.body)
+        if info.ret_declared and info.ret != VOID:
+            self.w(f"throw new Error('`{info.name}` ended without RETURN');")
         self.level -= 1
         self.w("}")
 
@@ -657,10 +800,25 @@ class JsEmitter(Emitter):
             self.level += 1
             self.locals_of(m)
             self.block(m.node.body)
+            if m.ret_declared and m.ret != VOID:
+                self.w(f"throw new Error('`{m.name}` ended without RETURN');")
             self.level -= 1
             self.w("}")
         self.level -= 1
         self.w("}")
+
+    def list_coerce(self, code: str, src: Any, dst: Any) -> str:
+        se, de = src[1], dst[1]
+        if de == NUMBER and se in (INT, FLOAT):
+            return code
+        if de == FLOAT and se == INT:
+            return code
+        if de == INT and se == NUMBER:
+            return f"{code}.map(_babel_require_int)"
+        if is_list(se) and is_list(de):
+            inner = self.list_coerce("x", se, de)
+            return f"{code}.map((x) => {inner})"
+        return self.bad_value(code, dst, self._bad_msg(src, dst))
 
     # -- statements --------------------------------------------------------------
     def place(self, text: str) -> str:
@@ -668,26 +826,40 @@ class JsEmitter(Emitter):
 
     def s_AssignStmt(self, s: Any) -> None:
         t = self.scope.vars.get(s.name)
-        self.w(f"{self.name(s.name)} = {self.coerce(self.expr(tree(s.expr)), self.tt(tree(s.expr)), t)};")
+        self.w(f"{self.name(s.name)} = {self.val(tree(s.expr), t)};")
 
     def s_SetAttrStmt(self, s: Any) -> None:
-        self.w(f"{self.place(s.target)} = {self.expr(tree(s.expr))};")
+        target = tree(s.target)
+        self.w(f"{self.place(s.target)} = {self.val(tree(s.expr), self.tt(target))};")
 
     def s_SetIndexStmt(self, s: Any) -> None:
-        self.w(f"_babel_put({self.place(s.name)}, {self.expr(tree(s.index))}, {self.expr(tree(s.expr))});")
+        base = tree(s.name)
+        bt = self.tt(base)
+        elem = bt[1] if is_list(bt) else None
+        self.w(f"_babel_put({self.place(s.name)}, {self.val(tree(s.index), INT)}, {self.val(tree(s.expr), elem)});")
 
     def s_AddStmt(self, s: Any) -> None:
         node = tree(s.expr)
         t = self.scope.vars.get(s.name)
-        if t == INT and self.tt(node) == INT:
+        et = self.tt(node)
+        if t == NUMBER or et == NUMBER:
+            code = self.num_bin("+", self.name(s.name), t, self.expr(node), et)
+            self.w(f"{self.name(s.name)} = {self.coerce(code, NUMBER, t)};")
+        elif t == INT and et == INT:
             self.w(f"{self.name(s.name)} = _babel_iadd({self.name(s.name)}, {self.expr(node)});")
-        elif t == FLOAT or self.tt(node) == FLOAT:
-            self.w(f"{self.name(s.name)} = _babel_fadd({self.name(s.name)}, {self.expr(node)});")
+        elif t == STRING or et == STRING:
+            code = self.concat([(self.name(s.name), t), (self.expr(node), et)])
+            self.w(f"{self.name(s.name)} = {self.coerce(code, STRING, t)};")
+        elif t == FLOAT or et == FLOAT:
+            code = f"_babel_fadd({self.name(s.name)}, {self.expr(node)})"
+            self.w(f"{self.name(s.name)} = {self.coerce(code, FLOAT, t)};")
         else:
             self.w(f"{self.name(s.name)} += {self.expr(node)};")
 
     def s_AppendStmt(self, s: Any) -> None:
-        self.w(f"{self.place(s.name)}.push({self.expr(tree(s.expr))});")
+        bt = self.tt(tree(s.name))
+        elem = bt[1] if is_list(bt) else None
+        self.w(f"{self.place(s.name)}.push({self.val(tree(s.expr), elem)});")
 
     def s_PrintStmt(self, s: Any) -> None:
         node = tree(s.expr)
@@ -712,7 +884,7 @@ class JsEmitter(Emitter):
             # interpreter does; the counter is a separate temporary so the
             # body assigning the loop variable cannot change the sequence.
             lo, hi, counter, done = self.tmp("lo"), self.tmp("hi"), self.tmp("n"), self.tmp("done")
-            start_code, end_code = self.expr(start), self.expr(end)
+            start_code, end_code = self.val(start, INT), self.val(end, INT)
             self.w(f"let {lo} = {start_code};")
             self.w(f"let {hi} = {end_code};")
             cmp = "<=" if step > 0 else ">="
@@ -720,13 +892,18 @@ class JsEmitter(Emitter):
             self.w(f"for (let {counter} = {lo}, {done} = false; !{done} && {counter} {cmp} {hi}; "
                    f"{done} = {guard}, {counter} = {done} ? {counter} : {counter} + ({step})) {{")
             self.level += 1
-            self.w(f"{var} = {counter};")
+            self.w(f"{var} = {self.coerce(counter, INT, self.scope.vars.get(s.var))};")
         else:
             # A snapshot: appending in the body does not extend the loop.
             holder = self.tmp("it")
             self.w(f"let {holder} = [...{self.expr(it)}];")
             self.w(f"for ({var} of {holder}) {{")
             self.level += 1
+            it_type = self.tt(it)
+            elem = it_type[1] if is_list(it_type) else (STRING if it_type == STRING else None)
+            var_type = self.scope.vars.get(s.var)
+            if elem is not None and var_type is not None and elem != var_type:
+                self.w(f"{var} = {self.coerce(var, elem, var_type)};")
         self.block(s.body)
         self.level -= 1
         self.w("}")
@@ -741,15 +918,15 @@ class JsEmitter(Emitter):
         return f"{self.expr(n[1])}.length"
 
     def x_range(self, n: tuple) -> str:
-        step = self.expr(n[3]) if n[3] is not None else "1"
-        return f"_babel_range({self.expr(n[1])}, {self.expr(n[2])}, {step})"
+        step = self.val(n[3], INT) if n[3] is not None else "1"
+        return f"_babel_range({self.val(n[1], INT)}, {self.val(n[2], INT)}, {step})"
 
     def x_index(self, n: tuple) -> str:
         base = self.expr(n[1])
         if self.tt(n[1]) == STRING:
             base = f"Array.from({base})"
         # Every position is checked, literal ones included: no `undefined`.
-        return f"_babel_at({base}, {self.expr(n[2])})"
+        return f"_babel_at({base}, {self.val(n[2], INT)})"
 
     def list_concat(self, a: str, b: str, lt: Any) -> str:
         if self.typed:
@@ -794,22 +971,27 @@ class JsEmitter(Emitter):
         return f"_babel_pow({a}, {b})"
 
     def call_builtin(self, fname: str, args: list[tuple]) -> str:
-        a = [self.expr(x) for x in args]
         if fname == "MEM_NEW":
-            return f"MEM_NEW({a[0]})"
+            return f"MEM_NEW({self.val(args[0], INT)})"
         if fname == "MEM_GET":
-            return f"MEM_GET({a[0]}, {a[1]})"
+            return f"MEM_GET({self.expr(args[0])}, {self.val(args[1], INT)})"
         if fname == "MEM_SET":
-            return f"MEM_SET({a[0]}, {a[1]}, {a[2]})"
+            return f"MEM_SET({self.expr(args[0])}, {self.val(args[1], INT)}, {self.val(args[2], INT)})"
+        a = [self.expr(x) for x in args]
         if fname == "MEM_LEN":
             return f"MEM_LEN({a[0]})"
         if fname == "len":
             return f"{a[0]}.length"
         if fname == "abs":
+            if self.tt(args[0]) == NUMBER:
+                return self.num_abs(a[0])
             if self.tt(args[0]) == INT:
                 return f"_babel_int(Math.abs({a[0]}))"
             return f"Math.abs({a[0]})"
         if fname in ("min", "max"):
+            types = [self.tt(x) for x in args]
+            if NUMBER in types:
+                return self.num_minmax(fname, a, types)
             return f"Math.{fname}({', '.join(a)})"
         return super().call_builtin(fname, args)
 

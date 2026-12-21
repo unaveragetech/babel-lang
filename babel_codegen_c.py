@@ -6,7 +6,7 @@ import re
 from typing import Any
 
 from babel_codegen import CodegenError, Emitter, is_list, is_obj
-from babel_typer import BOOL, FLOAT, INT, STRING, VOID, FuncInfo, finalize, tree
+from babel_typer import BOOL, FLOAT, INT, NUMBER, STRING, VOID, FuncInfo, finalize, tree
 
 
 LIBC_NAMES = {
@@ -60,8 +60,18 @@ class CLike(Emitter):
     def s_AddStmt(self, s: Any) -> None:
         node = tree(s.expr)
         t = self.scope.vars.get(s.name, INT)
-        code = self.arith("+", self.name(s.name), t, self.expr(node), self.tt(node)) \
-            if t in (INT, FLOAT) and self.tt(node) in (INT, FLOAT) else f"({self.name(s.name)} + {self.expr(node)})"
+        et = self.tt(node)
+        if t == NUMBER or et == NUMBER:
+            code = self.coerce(self.num_bin("+", self.name(s.name), t, self.expr(node), et), NUMBER, t)
+        elif t in (INT, FLOAT) and et in (INT, FLOAT):
+            result = FLOAT if FLOAT in (t, et) else INT
+            code = self.coerce(self.arith("+", self.name(s.name), t, self.expr(node), et), result, t)
+        elif t == STRING or et == STRING:
+            code = self.coerce(self.concat([(self.name(s.name), t), (self.expr(node), et)]), STRING, t)
+        elif is_list(t) and is_list(et):
+            code = self.coerce(self.list_concat(self.name(s.name), self.expr(node), t), et, t)
+        else:
+            code = self.bad_value(self.expr(node), t, self._bad_msg(et, t))
         self.w(f"{self.name(s.name)} = {code};")
 
     def s_PrintStmt(self, s: Any) -> None:
@@ -82,7 +92,7 @@ class CLike(Emitter):
             # and the update never increments past the end, so a loop ending
             # at the largest whole number cannot overflow.
             lo, hi, counter, done = self.tmp("lo"), self.tmp("hi"), self.tmp("n"), self.tmp("done")
-            start_code, end_code = self.expr(start), self.expr(end)
+            start_code, end_code = self.val(start, INT), self.val(end, INT)
             self.w(f"{self.tn(INT)} {lo} = {start_code};")
             self.w(f"{self.tn(INT)} {hi} = {end_code};")
             cmp = "<=" if step > 0 else ">="
@@ -91,7 +101,7 @@ class CLike(Emitter):
             self.w(f"for ({self.tn(INT)} {counter} = {lo}; !{done} && {counter} {cmp} {hi}; "
                    f"{done} = {guard}, {counter} = {done} ? {counter} : {counter} + ({self.step_code(step)})) {{")
             self.level += 1
-            self.w(f"{var} = {counter};")
+            self.w(f"{var} = {self.coerce(counter, INT, vt)};")
         else:
             self.for_each(var, vt, it, own)
         self.block(s.body)
@@ -125,6 +135,52 @@ class CLike(Emitter):
 
     def div(self, a: str, lt: Any, b: str, rt: Any) -> str:
         return f"((double)({a}) / (double)({b}))"
+
+    # NUMBER: a tagged whole-or-decimal value (see babel_typer).
+    def _wrap_num(self, code: str, t: Any) -> str:
+        if t == INT:
+            return f"_babel_num_i({code})"
+        if t == FLOAT:
+            return f"_babel_num_f({code})"
+        return code
+
+    def num_from_int(self, code: str) -> str:
+        return f"_babel_num_i({code})"
+
+    def num_from_float(self, code: str) -> str:
+        return f"_babel_num_f({code})"
+
+    def num_to_int(self, code: str) -> str:
+        return f"_babel_num_to_int({code})"
+
+    def num_to_float(self, code: str) -> str:
+        return f"_babel_num_to_float({code})"
+
+    def int_to_float(self, code: str) -> str:
+        return f"(double) ({code})"
+
+    def num_bin(self, op: str, a: str, lt: Any, b: str, rt: Any) -> str:
+        wa, wb = self._wrap_num(a, lt), self._wrap_num(b, rt)
+        if op == "/":
+            return self.div(f"_babel_num_to_float({wa})", FLOAT, f"_babel_num_to_float({wb})", FLOAT)
+        name = {"+": "_babel_num_add", "-": "_babel_num_sub", "*": "_babel_num_mul",
+                "%": "_babel_num_mod", "**": "_babel_num_pow"}[op]
+        return f"{name}({wa}, {wb})"
+
+    def num_compare(self, op: str, a: str, lt: Any, b: str, rt: Any) -> str:
+        return f"(_babel_num_cmp({self._wrap_num(a, lt)}, {self._wrap_num(b, rt)}) {op} 0)"
+
+    def num_neg(self, a: str) -> str:
+        return f"_babel_num_neg({a})"
+
+    def num_abs(self, a: str) -> str:
+        return f"_babel_num_abs({a})"
+
+    def num_minmax(self, fname: str, codes: list, types: list) -> str:
+        out = self._wrap_num(codes[0], types[0])
+        for code, t in zip(codes[1:], types[1:]):
+            out = f"_babel_num_{fname}({out}, {self._wrap_num(code, t)})"
+        return out
 
 
 # ===========================================================================
@@ -162,6 +218,8 @@ class JavaEmitter(CLike):
             return "long"
         if t == FLOAT:
             return "double"
+        if t == NUMBER:
+            return "_BabelNumber"
         if t == STRING:
             return "String"
         if t == BOOL:
@@ -182,6 +240,10 @@ class JavaEmitter(CLike):
             return "0"
         if t == FLOAT:
             return "0.0"
+        if t == NUMBER:
+            return "_babel_num_i(0)"
+        if t == NUMBER:
+            return "_babel_num_i(0)"
         if t == STRING:
             return '""'
         if t == BOOL:
@@ -226,6 +288,7 @@ class JavaEmitter(CLike):
         return {
             "_babel_text": [
                 "static String _babel_text(Object v) {",
+                "    if (v instanceof _BabelNumber) { _BabelNumber n = (_BabelNumber) v; return n.isInt ? String.valueOf(n.i) : _babel_text(n.f); }",
                 "    if (v instanceof Double) { double d = (Double) v; if (d == Math.rint(d) && Math.abs(d) < 1e15) { return String.valueOf((long) d); } return String.valueOf(d); }",
                 "    if (v instanceof ArrayList) {",
                 "        StringBuilder b = new StringBuilder(\"[\");",
@@ -316,8 +379,56 @@ class JavaEmitter(CLike):
                 "    return values;",
                 "}",
             ],
-            "MEM_NEW": ["static ArrayList<Long> MEM_NEW(long size) { ArrayList<Long> b = new ArrayList<Long>(); for (long i = 0; i < size; i++) { b.add(0L); } return b; }"],
-            "MEM_SET": ["static long MEM_SET(ArrayList<Long> b, long i, long v) { b.set((int) i, v); return v; }"],
+            "MEM_NEW": ["static ArrayList<Long> MEM_NEW(long size) { if (size < 0) { throw new IllegalArgumentException(\"MEM_NEW size cannot be negative\"); } ArrayList<Long> b = new ArrayList<Long>(); for (long i = 0; i < size; i++) { b.add(0L); } return b; }"],
+            "MEM_SET": ["static long MEM_SET(ArrayList<Long> b, long i, long v) { if (i < 0 || i >= b.size()) { throw new IndexOutOfBoundsException(\"MEM_SET position \" + i + \" is out of range\"); } b.set((int) i, v); return v; }"],
+            "_babel_bad": ["static <T> T _babel_bad(Object v, String message) { throw new IllegalArgumentException(message); }"],
+            "_BabelNumber": [
+                "// A `number`: whole or decimal, decided at runtime (int ** int).",
+                "static class _BabelNumber {",
+                "    final long i; final double f; final boolean isInt;",
+                "    _BabelNumber(long i) { this.i = i; this.f = i; this.isInt = true; }",
+                "    _BabelNumber(double f) { this.i = 0; this.f = f; this.isInt = false; }",
+                "    public boolean equals(Object o) { return o instanceof _BabelNumber && _babel_num_cmp(this, (_BabelNumber) o) == 0; }",
+                "    public int hashCode() { return Double.hashCode(isInt ? (double) i : f); }",
+                "}",
+                "static _BabelNumber _babel_num_i(long v) { return new _BabelNumber(v); }",
+                "static _BabelNumber _babel_num_f(double v) { return new _BabelNumber(v); }",
+                "static long _babel_num_to_int(_BabelNumber v) { if (!v.isInt) { throw new IllegalArgumentException(\"type error: expected a whole number but got a decimal (annotations are enforced, not converted)\"); } return v.i; }",
+                "static double _babel_num_to_float(_BabelNumber v) { return v.isInt ? (double) v.i : v.f; }",
+                "static int _babel_num_cmp(_BabelNumber a, _BabelNumber b) {",
+                "    if (a.isInt && b.isInt) { return Long.compare(a.i, b.i); }",
+                "    if (!a.isInt && !b.isInt) { return Double.compare(a.f, b.f); }",
+                "    if (a.isInt) { return _babel_num_cmp_int_float(a.i, b.f); }",
+                "    return -_babel_num_cmp_int_float(b.i, a.f);",
+                "}",
+                "static int _babel_num_cmp_int_float(long i, double f) {",
+                "    if (f >= 9223372036854775808.0) { return -1; }",
+                "    if (f < -9223372036854775808.0) { return 1; }",
+                "    if (f == Math.rint(f)) { return Long.compare(i, (long) f); }",
+                "    return i <= (long) Math.floor(f) ? -1 : 1;",
+                "}",
+                "static _BabelNumber _babel_num_add(_BabelNumber a, _BabelNumber b) { return a.isInt && b.isInt ? _babel_num_i(_babel_add_i(a.i, b.i)) : _babel_num_f(_babel_add_f(_babel_num_to_float(a), _babel_num_to_float(b))); }",
+                "static _BabelNumber _babel_num_sub(_BabelNumber a, _BabelNumber b) { return a.isInt && b.isInt ? _babel_num_i(_babel_sub_i(a.i, b.i)) : _babel_num_f(_babel_sub_f(_babel_num_to_float(a), _babel_num_to_float(b))); }",
+                "static _BabelNumber _babel_num_mul(_BabelNumber a, _BabelNumber b) { return a.isInt && b.isInt ? _babel_num_i(_babel_mul_i(a.i, b.i)) : _babel_num_f(_babel_mul_f(_babel_num_to_float(a), _babel_num_to_float(b))); }",
+                "static _BabelNumber _babel_num_mod(_BabelNumber a, _BabelNumber b) { return a.isInt && b.isInt ? _babel_num_i(_babel_mod_i(a.i, b.i)) : _babel_num_f(_babel_fmod(_babel_num_to_float(a), _babel_num_to_float(b))); }",
+                "static _BabelNumber _babel_num_pow(_BabelNumber a, _BabelNumber b) {",
+                "    if (a.isInt && b.isInt) {",
+                "        if (b.i >= 0) { return _babel_num_i(_babel_pow_i(a.i, b.i)); }",
+                "        return _babel_num_f(_babel_pow((double) a.i, (double) b.i));",
+                "    }",
+                "    return _babel_num_f(_babel_pow(_babel_num_to_float(a), _babel_num_to_float(b)));",
+                "}",
+                "static _BabelNumber _babel_num_neg(_BabelNumber a) { return a.isInt ? _babel_num_i(_babel_neg_i(a.i)) : _babel_num_f(_babel_finite(-a.f)); }",
+                "static _BabelNumber _babel_num_abs(_BabelNumber a) { return a.isInt ? _babel_num_i(_babel_abs_i(a.i)) : _babel_num_f(Math.abs(a.f)); }",
+                "static _BabelNumber _babel_num_min(_BabelNumber a, _BabelNumber b) { return _babel_num_cmp(a, b) <= 0 ? a : b; }",
+                "static _BabelNumber _babel_num_max(_BabelNumber a, _BabelNumber b) { return _babel_num_cmp(a, b) >= 0 ? a : b; }",
+            ],
+            "_babel_list_map": ["static <T, U> ArrayList<T> _babel_list_map(ArrayList<U> v, java.util.function.Function<U, T> f) { ArrayList<T> r = new ArrayList<T>(); for (U x : v) { r.add(f.apply(x)); } return r; }"],
+            "_babel_list_to_double": ["static ArrayList<Double> _babel_list_to_double(ArrayList<Long> v) { ArrayList<Double> r = new ArrayList<Double>(); for (Long x : v) { r.add((double) x); } return r; }"],
+            "_babel_list_to_number_i": ["static ArrayList<_BabelNumber> _babel_list_to_number_i(ArrayList<Long> v) { ArrayList<_BabelNumber> r = new ArrayList<_BabelNumber>(); for (Long x : v) { r.add(_babel_num_i(x)); } return r; }"],
+            "_babel_list_to_number_f": ["static ArrayList<_BabelNumber> _babel_list_to_number_f(ArrayList<Double> v) { ArrayList<_BabelNumber> r = new ArrayList<_BabelNumber>(); for (Double x : v) { r.add(_babel_num_f(x)); } return r; }"],
+            "_babel_list_number_to_int": ["static ArrayList<Long> _babel_list_number_to_int(ArrayList<_BabelNumber> v) { ArrayList<Long> r = new ArrayList<Long>(); for (_BabelNumber x : v) { r.add(_babel_num_to_int(x)); } return r; }"],
+            "_babel_list_number_to_double": ["static ArrayList<Double> _babel_list_number_to_double(ArrayList<_BabelNumber> v) { ArrayList<Double> r = new ArrayList<Double>(); for (_BabelNumber x : v) { r.add(_babel_num_to_float(x)); } return r; }"],
         }
 
     def params_code(self, info: FuncInfo) -> str:
@@ -362,7 +473,7 @@ class JavaEmitter(CLike):
         bt = self.tt(base)
         value = tree(s.expr)
         elem = bt[1] if is_list(bt) else INT
-        self.w(f"_babel_set({self.expr(base)}, {self.expr(tree(s.index))}, {self.val(value, elem)});")
+        self.w(f"_babel_set({self.expr(base)}, {self.val(tree(s.index), INT)}, {self.val(value, elem)});")
 
     def s_AppendStmt(self, s: Any) -> None:
         value = tree(s.expr)
@@ -382,16 +493,24 @@ class JavaEmitter(CLike):
         holder, tmp = self.tmp("it"), self.tmp("x")
         lt = self.tt(it)
         self.w(f"{self.tn(lt)} {holder} = new ArrayList<{self.boxed(lt[1])}>({self.expr(it)});")
-        self.w(f"for ({self.boxed(vt)} {tmp} : {holder}) {{")
+        self.w(f"for ({self.boxed(lt[1])} {tmp} : {holder}) {{")
         self.level += 1
-        self.w(f"{var} = {tmp};")
+        self.w(f"{var} = {self.coerce(tmp, lt[1], vt)};")
 
-    def coerce(self, code: str, src: Any, dst: Any) -> str:
-        if dst == FLOAT and src == INT:
-            return f"(double) ({code})"
-        if dst == INT and src == FLOAT:
-            return f"_babel_to_int({code})"
-        return code
+    def bad_value(self, code: str, dst: Any, msg: str) -> str:
+        return f"_babel_bad({code}, {self.str_lit(msg)})"
+
+    def list_coerce(self, code: str, src: Any, dst: Any) -> str:
+        se, de = src[1], dst[1]
+        conv = {(INT, FLOAT): "_babel_list_to_double", (INT, NUMBER): "_babel_list_to_number_i",
+                (FLOAT, NUMBER): "_babel_list_to_number_f", (NUMBER, INT): "_babel_list_number_to_int",
+                (NUMBER, FLOAT): "_babel_list_number_to_double"}.get((se, de))
+        if conv:
+            return f"{conv}({code})"
+        if is_list(se) and is_list(de):
+            inner = self.coerce("x", se, de)
+            return f"_babel_list_map({code}, x -> {inner})"
+        return self.bad_value(code, dst, self._bad_msg(src, dst))
 
     def arith(self, op: str, a: str, lt: Any, b: str, rt: Any) -> str:
         if lt == INT and rt == INT:
@@ -429,16 +548,16 @@ class JavaEmitter(CLike):
         return f"((long) {self.expr(n[1])}.size())"
 
     def x_range(self, n: tuple) -> str:
-        step = self.expr(n[3]) if n[3] is not None else "1"
-        return f"_babel_range({self.expr(n[1])}, {self.expr(n[2])}, {step})"
+        step = self.val(n[3], INT) if n[3] is not None else "1"
+        return f"_babel_range({self.val(n[1], INT)}, {self.val(n[2], INT)}, {step})"
 
     def x_index(self, n: tuple) -> str:
         bt = self.tt(n[1])
         if bt == STRING:
-            return f"_babel_char({self.expr(n[1])}, {self.expr(n[2])})"
+            return f"_babel_char({self.expr(n[1])}, {self.val(n[2], INT)})"
         elem = bt[1]
         cast = {INT: "(long) ", FLOAT: "(double) ", BOOL: "(boolean) "}.get(elem, "")
-        return f"({cast}_babel_get({self.expr(n[1])}, {self.expr(n[2])}))"
+        return f"({cast}_babel_get({self.expr(n[1])}, {self.val(n[2], INT)}))"
 
     def x_new(self, n: tuple) -> str:
         cls = self.ty.classes[n[1]]
@@ -483,16 +602,24 @@ class JavaEmitter(CLike):
         return f"_babel_pow((double) ({a}), (double) ({b}))"
 
     def call_builtin(self, fname: str, args: list[tuple]) -> str:
-        a = [self.expr(x) for x in args]
         if fname == "MEM_NEW":
-            return f"MEM_NEW({a[0]})"
+            return f"MEM_NEW({self.val(args[0], INT)})"
         if fname == "MEM_GET":
-            return f"((long) {a[0]}.get((int) ({a[1]})))"
+            return f"((long) {self.expr(args[0])}.get((int) ({self.val(args[1], INT)})))"
         if fname == "MEM_SET":
-            return f"MEM_SET({a[0]}, {a[1]}, {a[2]})"
+            return f"MEM_SET({self.expr(args[0])}, {self.val(args[1], INT)}, {self.val(args[2], INT)})"
+        a = [self.expr(x) for x in args]
         if fname in ("MEM_LEN", "len"):
             return self.x_len(("len", args[0]))
-        if fname in ("abs", "min", "max"):
+        if fname == "abs":
+            t = self.tt(args[0])
+            if t == NUMBER:
+                return self.num_abs(a[0])
+            return f"_babel_abs_i({a[0]})" if t == INT else f"Math.abs({a[0]})"
+        if fname in ("min", "max"):
+            types = [self.tt(x) for x in args]
+            if NUMBER in types:
+                return self.num_minmax(fname, a, types)
             return f"Math.{fname}({', '.join(a)})"
         return super().call_builtin(fname, args)
 
@@ -529,6 +656,8 @@ class CppEmitter(CLike):
             return "long long"
         if t == FLOAT:
             return "double"
+        if t == NUMBER:
+            return "_BabelNumber"
         if t == STRING:
             return "std::string"
         if t == BOOL:
@@ -546,6 +675,8 @@ class CppEmitter(CLike):
             return "0"
         if t == FLOAT:
             return "0.0"
+        if t == NUMBER:
+            return "_babel_num_i(0)"
         if t == STRING:
             return 'std::string("")'
         if t == BOOL:
@@ -586,6 +717,12 @@ class CppEmitter(CLike):
 
     def helper_defs(self) -> dict[str, list[str]]:
         return {
+            "_BabelNumber": [
+                "// A `number`: whole or decimal, decided at runtime (int ** int).",
+                "struct _BabelNumber { long long i; double f; bool is_int; };",
+                "_BabelNumber _babel_num_i(long long v) { return _BabelNumber{v, (double) v, true}; }",
+                "_BabelNumber _babel_num_f(double v) { return _BabelNumber{0, v, false}; }",
+            ],
             "_babel_text": [
                 "std::string _babel_text(const std::string& v) { return v; }",
                 "std::string _babel_text(bool v) { return v ? \"true\" : \"false\"; }",
@@ -597,6 +734,7 @@ class CppEmitter(CLike):
                 "    for (int p = 1; p <= 17; p++) { snprintf(buf, sizeof buf, \"%.*g\", p, v); if (std::strtod(buf, nullptr) == v) { break; } }",
                 "    return std::string(buf);",
                 "}",
+                "std::string _babel_text(_BabelNumber v) { return v.is_int ? _babel_text(v.i) : _babel_text(v.f); }",
                 "template <class T> std::string _babel_text(const std::shared_ptr<std::vector<T>>& v) {",
                 "    std::string s = \"[\";",
                 "    for (size_t i = 0; i < v->size(); i++) { if (i > 0) { s += \", \"; } s += _babel_text((*v)[i]); }",
@@ -669,6 +807,45 @@ class CppEmitter(CLike):
                 "    return r != 0 && ((r < 0) != (b < 0)) ? r + b : r;",
                 "}",
             ],
+            "_babel_num_add": [
+                "long long _babel_num_to_int(_BabelNumber v) { if (!v.is_int) { _babel_die(\"type error: expected a whole number but got a decimal (annotations are enforced, not converted)\"); } return v.i; }",
+                "double _babel_num_to_float(_BabelNumber v) { return v.is_int ? (double) v.i : v.f; }",
+                "int _babel_num_cmp_int_float(long long i, double f) {",
+                "    if (f >= 9223372036854775808.0) { return -1; }",
+                "    if (f < -9223372036854775808.0) { return 1; }",
+                "    if (f == std::floor(f)) { long long j = (long long) f; return i < j ? -1 : (i > j ? 1 : 0); }",
+                "    return i <= (long long) std::floor(f) ? -1 : 1;",
+                "}",
+                "int _babel_num_cmp(_BabelNumber a, _BabelNumber b) {",
+                "    if (a.is_int && b.is_int) { return a.i < b.i ? -1 : (a.i > b.i ? 1 : 0); }",
+                "    if (!a.is_int && !b.is_int) { return a.f < b.f ? -1 : (a.f > b.f ? 1 : 0); }",
+                "    if (a.is_int) { return _babel_num_cmp_int_float(a.i, b.f); }",
+                "    return -_babel_num_cmp_int_float(b.i, a.f);",
+                "}",
+                "bool operator==(_BabelNumber a, _BabelNumber b) { return _babel_num_cmp(a, b) == 0; }",
+                "_BabelNumber _babel_num_add(_BabelNumber a, _BabelNumber b) { return a.is_int && b.is_int ? _babel_num_i(_babel_add_i(a.i, b.i)) : _babel_num_f(_babel_add_f(_babel_num_to_float(a), _babel_num_to_float(b))); }",
+                "_BabelNumber _babel_num_sub(_BabelNumber a, _BabelNumber b) { return a.is_int && b.is_int ? _babel_num_i(_babel_sub_i(a.i, b.i)) : _babel_num_f(_babel_sub_f(_babel_num_to_float(a), _babel_num_to_float(b))); }",
+                "_BabelNumber _babel_num_mul(_BabelNumber a, _BabelNumber b) { return a.is_int && b.is_int ? _babel_num_i(_babel_mul_i(a.i, b.i)) : _babel_num_f(_babel_mul_f(_babel_num_to_float(a), _babel_num_to_float(b))); }",
+                "_BabelNumber _babel_num_mod(_BabelNumber a, _BabelNumber b) { return a.is_int && b.is_int ? _babel_num_i(_babel_mod(a.i, b.i)) : _babel_num_f(_babel_mod(_babel_num_to_float(a), _babel_num_to_float(b))); }",
+                "_BabelNumber _babel_num_pow(_BabelNumber a, _BabelNumber b) {",
+                "    if (a.is_int && b.is_int) {",
+                "        if (b.i >= 0) { return _babel_num_i(_babel_pow_i(a.i, b.i)); }",
+                "        return _babel_num_f(_babel_pow((double) a.i, (double) b.i));",
+                "    }",
+                "    return _babel_num_f(_babel_pow(_babel_num_to_float(a), _babel_num_to_float(b)));",
+                "}",
+                "_BabelNumber _babel_num_neg(_BabelNumber a) { return a.is_int ? _babel_num_i(_babel_neg_i(a.i)) : _babel_num_f(_babel_finite(-a.f)); }",
+                "_BabelNumber _babel_num_abs(_BabelNumber a) { return a.is_int ? _babel_num_i(_babel_abs_i(a.i)) : _babel_num_f(std::abs(a.f)); }",
+                "_BabelNumber _babel_num_min(_BabelNumber a, _BabelNumber b) { return _babel_num_cmp(a, b) <= 0 ? a : b; }",
+                "_BabelNumber _babel_num_max(_BabelNumber a, _BabelNumber b) { return _babel_num_cmp(a, b) >= 0 ? a : b; }",
+            ],
+            "_babel_list_convert": [
+                "template <class T, class U, class F> std::shared_ptr<std::vector<T>> _babel_list_convert(const std::shared_ptr<std::vector<U>>& v, F f) {",
+                "    auto r = std::make_shared<std::vector<T>>();",
+                "    for (const auto& x : *v) { r->push_back(f(x)); }",
+                "    return r;",
+                "}",
+            ],
             "_babel_concat_list": [
                 "template <class T> std::shared_ptr<std::vector<T>> _babel_concat_list(const std::shared_ptr<std::vector<T>>& a, const std::shared_ptr<std::vector<T>>& b) {",
                 "    auto r = std::make_shared<std::vector<T>>(*a);",
@@ -690,7 +867,7 @@ class CppEmitter(CLike):
                 "    return values;",
                 "}",
             ],
-            "MEM_NEW": ["std::shared_ptr<std::vector<long long>> MEM_NEW(long long size) { return std::make_shared<std::vector<long long>>(size, 0); }"],
+            "MEM_NEW": ["std::shared_ptr<std::vector<long long>> MEM_NEW(long long size) { if (size < 0) { _babel_die(\"MEM_NEW size cannot be negative\"); } return std::make_shared<std::vector<long long>>(size, 0); }"],
             "MEM_SET": ["long long MEM_SET(const std::shared_ptr<std::vector<long long>>& b, long long i, long long v) { b->at(i) = v; return v; }"],
             "_babel_at": [
                 "template <class T> typename std::vector<T>::reference _babel_at(const std::shared_ptr<std::vector<T>>& v, long long i) { return v->at(i < 0 ? (long long) v->size() + i : i); }",
@@ -717,6 +894,8 @@ class CppEmitter(CLike):
         self.level += 1
         self.locals_of(info)
         self.block(info.node.body)
+        if info.ret_declared and info.ret != VOID:
+            self.w(f'_babel_die("`{info.name}` ended without RETURN");')
         self.level -= 1
         self.w("}")
 
@@ -742,6 +921,8 @@ class CppEmitter(CLike):
             self.level += 1
             self.locals_of(m)
             self.block(m.node.body)
+            if m.ret_declared and m.ret != VOID:
+                self.w(f'_babel_die("`{m.name}` ended without RETURN");')
             self.level -= 1
             self.w("}")
         self.level -= 1
@@ -774,16 +955,27 @@ class CppEmitter(CLike):
         holder, tmp = self.tmp("it"), self.tmp("x")
         lt = self.tt(it)
         self.w(f"std::vector<{self.tn(lt[1])}> {holder} = *{self.expr(it)};")
-        self.w(f"for ({self.tn(vt)} {tmp} : {holder}) {{")
+        self.w(f"for ({self.tn(lt[1])} {tmp} : {holder}) {{")
         self.level += 1
-        self.w(f"{var} = {tmp};")
+        self.w(f"{var} = {self.coerce(tmp, lt[1], vt)};")
 
-    def coerce(self, code: str, src: Any, dst: Any) -> str:
-        if dst == FLOAT and src == INT:
-            return f"(double)({code})"
-        if dst == INT and src == FLOAT:
-            return f"_babel_to_int({code})"
-        return code
+    def bad_value(self, code: str, dst: Any, msg: str) -> str:
+        import json as _json
+        return f"(({code}), _babel_die({_json.dumps(msg)}), {self.default(dst)})"
+
+    def list_coerce(self, code: str, src: Any, dst: Any) -> str:
+        se, de = src[1], dst[1]
+        conv = {(INT, FLOAT): ("double", "[](long long x) { return (double) x; }"),
+                (INT, NUMBER): ("_BabelNumber", "[](long long x) { return _babel_num_i(x); }"),
+                (FLOAT, NUMBER): ("_BabelNumber", "[](double x) { return _babel_num_f(x); }"),
+                (NUMBER, INT): ("long long", "[](_BabelNumber x) { return _babel_num_to_int(x); }"),
+                (NUMBER, FLOAT): ("double", "[](_BabelNumber x) { return _babel_num_to_float(x); }")}.get((se, de))
+        if conv:
+            return f"_babel_list_convert<{conv[0]}>({code}, {conv[1]})"
+        if is_list(se) and is_list(de):
+            inner = self.coerce("x", se, de)
+            return f"_babel_list_convert<{self.tn(de)}>({code}, []({self.tn(se)} x) {{ return {inner}; }})"
+        return self.bad_value(code, dst, self._bad_msg(src, dst))
 
     def arith(self, op: str, a: str, lt: Any, b: str, rt: Any) -> str:
         if lt == INT and rt == INT:
@@ -818,8 +1010,8 @@ class CppEmitter(CLike):
         return f"((long long) {self.expr(n[1])}->size())"
 
     def x_range(self, n: tuple) -> str:
-        step = self.expr(n[3]) if n[3] is not None else "1"
-        return f"_babel_range({self.expr(n[1])}, {self.expr(n[2])}, {step})"
+        step = self.val(n[3], INT) if n[3] is not None else "1"
+        return f"_babel_range({self.val(n[1], INT)}, {self.val(n[2], INT)}, {step})"
 
     def x_index(self, n: tuple) -> str:
         if self.tt(n[1]) == STRING:
@@ -870,16 +1062,29 @@ class CppEmitter(CLike):
         a = [self.expr(x) for x in args]
         items = [(x, None) for x in args]
         if fname == "MEM_NEW":
-            return f"MEM_NEW({a[0]})"
+            return f"MEM_NEW({self.val(args[0], INT)})"
         if fname == "MEM_GET":
-            return self.sequenced_codes(items, a, lambda c: f"{c[0]}->at({c[1]})")
+            items = [(args[0], None), (args[1], INT)]
+            codes = [a[0], self.val(args[1], INT)]
+            return self.sequenced_codes(items, codes, lambda c: f"{c[0]}->at({c[1]})")
         if fname == "MEM_SET":
-            return self.sequenced_codes(items, a, lambda c: f"MEM_SET({c[0]}, {c[1]}, {c[2]})")
+            items = [(args[0], None), (args[1], INT), (args[2], INT)]
+            codes = [a[0], self.val(args[1], INT), self.val(args[2], INT)]
+            return self.sequenced_codes(items, codes, lambda c: f"MEM_SET({c[0]}, {c[1]}, {c[2]})")
         if fname in ("MEM_LEN", "len"):
             return self.x_len(("len", args[0]))
         if fname == "abs":
-            return f"_babel_abs_i({a[0]})" if self.tt(args[0]) == INT else f"std::abs({a[0]})"
+            t = self.tt(args[0])
+            if t == NUMBER:
+                return self.num_abs(a[0])
+            return f"_babel_abs_i({a[0]})" if t == INT else f"std::abs({a[0]})"
         if fname in ("min", "max"):
+            types = [self.tt(x) for x in args]
+            if NUMBER in types:
+                return self.sequenced_codes(items, a, lambda c: self.num_minmax(fname, c, types))
+            if FLOAT in types:
+                codes = [f"(double)({c})" if t == INT else c for c, t in zip(a, types)]
+                return self.sequenced_codes(items, codes, lambda c: f"std::{fname}({', '.join(c)})")
             return self.sequenced_codes(items, a, lambda c: f"std::{fname}({', '.join(c)})")
         return super().call_builtin(fname, args)
 
@@ -893,33 +1098,37 @@ def generate_cpp(program: Any) -> str:
 
 
 # ===========================================================================
+
+# ===========================================================================
 # C
 # ===========================================================================
 
 _C_HEAD = ['#include <stdbool.h>', '#include <stdio.h>', '#include <stdlib.h>', '#include <string.h>', '#include <math.h>']
 
 _C_HELPERS: dict[str, list[str]] = {
-    # Arena: every allocation is registered and freed at exit, so generated
-    # programs are leak-clean under LeakSanitizer instead of leaking by design.
+    # Arena: every allocation carries an intrusive header (next pointer +
+    # size) and is linked into a list in O(1); all are freed at exit, so
+    # generated programs are leak-clean under LeakSanitizer. Reallocation
+    # copies into a fresh block and leaves the old one registered until
+    # exit: no registry search (the old linear scan made allocation-heavy
+    # programs quadratic), and aliases to the old buffer stay valid.
+    # Retained intermediate buffers from geometric list growth sum to a
+    # bounded multiple of the final size.
     "_babel_alloc": [
-        "static void** _babel_arena = NULL;",
-        "static size_t _babel_arena_len = 0;",
-        "static size_t _babel_arena_cap = 0;",
+        "typedef struct _BabelAlloc { struct _BabelAlloc* next; size_t size; } _BabelAlloc;",
+        "static _BabelAlloc* _babel_arena_head = NULL;",
         "static void _babel_arena_free_all(void) {",
-        "    for (size_t i = _babel_arena_len; i > 0; i--) { free(_babel_arena[i - 1]); }",
-        "    free(_babel_arena);",
+        "    while (_babel_arena_head) { _BabelAlloc* next = _babel_arena_head->next; free(_babel_arena_head); _babel_arena_head = next; }",
         "}",
         "static void* _babel_alloc(size_t n) {",
-        "    void* p = malloc(n ? n : 1);",
-        '    if (!p) { fprintf(stderr, "out of memory\\n"); exit(1); }',
-        "    if (_babel_arena_len == _babel_arena_cap) {",
-        "        _babel_arena_cap = _babel_arena_cap ? _babel_arena_cap * 2 : 64;",
-        "        _babel_arena = (void**) realloc(_babel_arena, sizeof(void*) * _babel_arena_cap);",
-        '        if (!_babel_arena) { fprintf(stderr, "out of memory\\n"); exit(1); }',
-        "        if (_babel_arena_len == 0) { atexit(_babel_arena_free_all); }",
-        "    }",
-        "    _babel_arena[_babel_arena_len++] = p;",
-        "    return p;",
+        "    size_t payload = n ? n : 1;",
+        "    _BabelAlloc* block = (_BabelAlloc*) malloc(sizeof(_BabelAlloc) + payload);",
+        '    if (!block) { fprintf(stderr, "out of memory\\n"); exit(1); }',
+        "    block->size = payload;",
+        "    block->next = _babel_arena_head;",
+        "    _babel_arena_head = block;",
+        "    if (!block->next) { atexit(_babel_arena_free_all); }",
+        "    return (void*) (block + 1);",
         "}",
         "static void* _babel_calloc(size_t count, size_t size) {",
         "    void* p = _babel_alloc(count * size);",
@@ -928,17 +1137,9 @@ _C_HELPERS: dict[str, list[str]] = {
         "}",
         "static void* _babel_realloc(void* old, size_t n) {",
         "    if (!old) { return _babel_alloc(n); }",
-        "    void* p = realloc(old, n ? n : 1);",
-        '    if (!p) { fprintf(stderr, "out of memory\\n"); exit(1); }',
-        "    for (size_t i = 0; i < _babel_arena_len; i++) {",
-        "        if (_babel_arena[i] == old) { _babel_arena[i] = p; return p; }",
-        "    }",
-        "    if (_babel_arena_len == _babel_arena_cap) {",
-        "        _babel_arena_cap = _babel_arena_cap ? _babel_arena_cap * 2 : 64;",
-        "        _babel_arena = (void**) realloc(_babel_arena, sizeof(void*) * _babel_arena_cap);",
-        '        if (!_babel_arena) { fprintf(stderr, "out of memory\\n"); exit(1); }',
-        "    }",
-        "    _babel_arena[_babel_arena_len++] = p;",
+        "    _BabelAlloc* old_block = ((_BabelAlloc*) old) - 1;",
+        "    void* p = _babel_alloc(n);",
+        "    memcpy(p, old, old_block->size < n ? old_block->size : n);",
         "    return p;",
         "}",
     ],
@@ -989,6 +1190,26 @@ _C_HELPERS: dict[str, list[str]] = {
         "    return (long long) v;",
         "}",
     ],
+    "_BabelNumber": [
+        "typedef struct { long long i; double f; bool is_int; } _BabelNumber;",
+        "static _BabelNumber _babel_num_i(long long v) { _BabelNumber r; r.i = v; r.f = (double) v; r.is_int = true; return r; }",
+        "static _BabelNumber _babel_num_f(double v) { _BabelNumber r; r.i = 0; r.f = v; r.is_int = false; return r; }",
+        "static long long _babel_num_to_int(_BabelNumber v) { if (!v.is_int) { _babel_die(\"type error: expected a whole number but got a decimal (annotations are enforced, not converted)\"); } return v.i; }",
+        "static double _babel_num_to_float(_BabelNumber v) { return v.is_int ? (double) v.i : v.f; }",
+        "static int _babel_num_cmp_int_float(long long i, double f) {",
+        "    if (f >= 9223372036854775808.0) { return -1; }",
+        "    if (f < -9223372036854775808.0) { return 1; }",
+        "    if (f == floor(f)) { long long j = (long long) f; return i < j ? -1 : (i > j ? 1 : 0); }",
+        "    return i <= (long long) floor(f) ? -1 : 1;",
+        "}",
+        "static int _babel_num_cmp(_BabelNumber a, _BabelNumber b) {",
+        "    if (a.is_int && b.is_int) { return a.i < b.i ? -1 : (a.i > b.i ? 1 : 0); }",
+        "    if (!a.is_int && !b.is_int) { return a.f < b.f ? -1 : (a.f > b.f ? 1 : 0); }",
+        "    if (a.is_int) { return _babel_num_cmp_int_float(a.i, b.f); }",
+        "    return -_babel_num_cmp_int_float(b.i, a.f);",
+        "}",
+        "static bool _babel_num_eq(_BabelNumber a, _BabelNumber b) { return _babel_num_cmp(a, b) == 0; }",
+    ],
     "_babel_dup": ["static char* _babel_dup(const char* s) { size_t n = strlen(s); char* r = (char*) _babel_alloc(n + 1); memcpy(r, s, n + 1); return r; }"],
     "_babel_cat": [
         "static char* _babel_cat(const char* a, const char* b) {",
@@ -1007,6 +1228,9 @@ _C_HELPERS: dict[str, list[str]] = {
         '    for (int p = 1; p <= 17; p++) { snprintf(buf, sizeof buf, "%.*g", p, v); if (strtod(buf, NULL) == v) { break; } }',
         "    return _babel_dup(buf);",
         "}",
+    ],
+    "_babel_str_num": [
+        "static char* _babel_str_num(_BabelNumber v) { return v.is_int ? _babel_str_int(v.i) : _babel_str_dbl(v.f); }",
     ],
     "_babel_len": ["static long long _babel_len(const char* s) { long long n = 0; for (; *s; s++) { if (((unsigned char) *s & 0xC0) != 0x80) { n++; } } return n; }"],
     "_babel_char": [
@@ -1036,6 +1260,28 @@ _C_HELPERS: dict[str, list[str]] = {
         "    return r != 0 && ((r < 0) != (b < 0)) ? r + b : r;",
         "}",
     ],
+    "_babel_num_add": [
+        "static _BabelNumber _babel_num_add(_BabelNumber a, _BabelNumber b) { return a.is_int && b.is_int ? _babel_num_i(_babel_add_i(a.i, b.i)) : _babel_num_f(_babel_add_f(_babel_num_to_float(a), _babel_num_to_float(b))); }",
+        "static _BabelNumber _babel_num_sub(_BabelNumber a, _BabelNumber b) { return a.is_int && b.is_int ? _babel_num_i(_babel_sub_i(a.i, b.i)) : _babel_num_f(_babel_sub_f(_babel_num_to_float(a), _babel_num_to_float(b))); }",
+        "static _BabelNumber _babel_num_mul(_BabelNumber a, _BabelNumber b) { return a.is_int && b.is_int ? _babel_num_i(_babel_mul_i(a.i, b.i)) : _babel_num_f(_babel_mul_f(_babel_num_to_float(a), _babel_num_to_float(b))); }",
+        "static _BabelNumber _babel_num_mod(_BabelNumber a, _BabelNumber b) { return a.is_int && b.is_int ? _babel_num_i(_babel_mod_i(a.i, b.i)) : _babel_num_f(_babel_mod_d(_babel_num_to_float(a), _babel_num_to_float(b))); }",
+        "static _BabelNumber _babel_num_pow(_BabelNumber a, _BabelNumber b) {",
+        "    if (a.is_int && b.is_int) {",
+        "        if (b.i >= 0) { return _babel_num_i(_babel_pow_i(a.i, b.i)); }",
+        "        return _babel_num_f(_babel_pow((double) a.i, (double) b.i));",
+        "    }",
+        "    return _babel_num_f(_babel_pow(_babel_num_to_float(a), _babel_num_to_float(b)));",
+        "}",
+        "static _BabelNumber _babel_num_neg(_BabelNumber a) { return a.is_int ? _babel_num_i(_babel_neg_i(a.i)) : _babel_num_f(_babel_finite(-a.f)); }",
+        "static _BabelNumber _babel_num_abs(_BabelNumber a) { return a.is_int ? _babel_num_i(_babel_abs_i(a.i)) : _babel_num_f(fabs(a.f)); }",
+        "static _BabelNumber _babel_num_min(_BabelNumber a, _BabelNumber b) { return _babel_num_cmp(a, b) <= 0 ? a : b; }",
+        "static _BabelNumber _babel_num_max(_BabelNumber a, _BabelNumber b) { return _babel_num_cmp(a, b) >= 0 ? a : b; }",
+    ],
+    "BABEL_LIST_CONVERT": [
+        "#define BABEL_LIST_CONVERT(Name, Src, Dst, CONV) \\",
+        "    static Dst* Name(Src* v) { Dst* r = Dst##_new(); for (int i = 0; i < v->len; i++) { Dst##_push(r, CONV(v->data[i])); } return r; }",
+    ],
+    "_babel_int_to_double": ["static double _babel_int_to_double(long long v) { return (double) v; }"],
     "BABEL_EQ": ["#define BABEL_EQ(a, b) ((a) == (b))"],
     "BABEL_STR_EQ": ["#define BABEL_STR_EQ(a, b) (strcmp((a), (b)) == 0)"],
     "BABEL_STR_TEXT": ["#define BABEL_STR_TEXT(s) (s)"],
@@ -1073,7 +1319,7 @@ _C_RANGE_HELPERS: dict[str, list[str]] = {
         "    return l;",
         "}",
     ],
-    "MEM_NEW": ["static List_int* MEM_NEW(long long n) { List_int* l = List_int_new(); for (long long i = 0; i < n; i++) { List_int_push(l, 0); } return l; }"],
+    "MEM_NEW": ["static List_int* MEM_NEW(long long n) { if (n < 0) { fprintf(stderr, \"MEM_NEW size cannot be negative\\n\"); exit(1); } List_int* l = List_int_new(); for (long long i = 0; i < n; i++) { List_int_push(l, 0); } return l; }"],
     "MEM_GET": ["static long long MEM_GET(List_int* b, long long i) { if (i < 0 || i >= b->len) { fprintf(stderr, \"MEM_GET position %lld is out of range\\n\", i); exit(1); } return b->data[i]; }"],
     "MEM_SET": ["static long long MEM_SET(List_int* b, long long i, long long v) { if (i < 0 || i >= b->len) { fprintf(stderr, \"MEM_SET position %lld is out of range\\n\", i); exit(1); } b->data[i] = v; return v; }"],
 }
@@ -1097,6 +1343,7 @@ class CEmitter(CLike):
         super().__init__(program)
         self._tmp = 0
         self.lists: dict[str, tuple[str, str, str]] = {}   # name -> (C element type, text fn, eq macro)
+        self.conversions: dict[str, tuple[str, str, str]] = {}  # fn -> (src list, dst list, elem conv)
 
     def tmp(self, prefix: str) -> str:
         self._tmp += 1
@@ -1113,6 +1360,8 @@ class CEmitter(CLike):
             name, text, eq = "List_bool", "_babel_str_bool", "BABEL_EQ"
         elif elem == STRING:
             name, text, eq = "List_str", "BABEL_STR_TEXT", "BABEL_STR_EQ"
+        elif elem == NUMBER:
+            name, text, eq = "List_number", "_babel_str_num", "_babel_num_eq"
         elif is_list(elem):
             inner = self.lname(elem)
             name, text, eq = f"List_of_{inner[5:]}", f"_babel_text_{inner}", f"{inner}_eq"
@@ -1131,6 +1380,8 @@ class CEmitter(CLike):
             return "long long"
         if t == FLOAT:
             return "double"
+        if t == NUMBER:
+            return "_BabelNumber"
         if t == STRING:
             return "char*"
         if t == BOOL:
@@ -1148,6 +1399,8 @@ class CEmitter(CLike):
             return "0"
         if t == FLOAT:
             return "0.0"
+        if t == NUMBER:
+            return "_babel_num_i(0)"
         if t == STRING:
             return '""'
         if t == BOOL:
@@ -1181,6 +1434,9 @@ class CEmitter(CLike):
             if is_list(t):
                 self.w(f"{self.tn(t)} {self.name(name)} = NULL;")
                 globals_to_init.append((name, t))
+            elif t == NUMBER:
+                self.w(f"{self.tn(t)} {self.name(name)};")
+                globals_to_init.append((name, t))
             else:
                 self.w(f"{self.tn(t)} {self.name(name)} = {self.default(t)};")
         self.w()
@@ -1192,6 +1448,9 @@ class CEmitter(CLike):
             self.level += 1
             self.locals_of(info)
             self.block(info.node.body)
+            if info.ret_declared and info.ret != VOID:
+                self.w(f'_babel_die("`{info.name}` ended without RETURN");')
+                self.w(f"return {self.default(info.ret)};")
             self.level -= 1
             self.w("}")
             self.w()
@@ -1208,6 +1467,9 @@ class CEmitter(CLike):
         if re.search(r"\b(_babel_range|MEM_NEW|MEM_GET|MEM_SET)\b", body):
             self.lname(("list", INT))
         defs = [f"BABEL_LIST({name}, {ctype}, {text}, {eq})" for name, (ctype, text, eq) in self.lists.items()]
+        conv_defs = [f"BABEL_LIST_CONVERT({fn}, {src}, {dst}, {conv})"
+                     for fn, (src, dst, conv) in self.conversions.items()]
+        defs = defs + conv_defs
         used = body + "\n" + "\n".join(defs) + ("\nBABEL_LIST _babel_alloc" if defs else "")
         if "_babel_calloc" in body:
             used += "\n_babel_alloc"
@@ -1234,7 +1496,7 @@ class CEmitter(CLike):
         self.level += 1
         self.w(f"{cls.name}* self = ({cls.name}*) _babel_calloc(1, sizeof({cls.name}));")
         for fname, ft in cls.fields.items():
-            if ft == STRING or is_list(ft):
+            if ft == STRING or ft == NUMBER or is_list(ft):
                 self.w(f"self->{self.name(fname)} = {self.default(ft)};")
         if init:
             self.locals_of(init)
@@ -1249,6 +1511,9 @@ class CEmitter(CLike):
             self.level += 1
             self.locals_of(m)
             self.block(m.node.body)
+            if m.ret_declared and m.ret != VOID:
+                self.w(f'_babel_die("`{m.name}` ended without RETURN");')
+                self.w(f"return {self.default(m.ret)};")
             self.level -= 1
             self.w("}")
             self.w()
@@ -1285,6 +1550,8 @@ class CEmitter(CLike):
             return f"_babel_str_int({code})"
         if t == FLOAT:
             return f"_babel_str_dbl({code})"
+        if t == NUMBER:
+            return f"_babel_str_num({code})"
         if t == BOOL:
             return f"_babel_str_bool({code})"
         if is_list(t):
@@ -1300,14 +1567,33 @@ class CEmitter(CLike):
         self.w(f"int {count} = {holder}->len;")
         self.w(f"for (int {idx} = 0; {idx} < {count}; {idx}++) {{")
         self.level += 1
-        self.w(f"{var} = {holder}->data[{idx}];")
+        self.w(f"{var} = {self.coerce(f'{holder}->data[{idx}]', lt[1], vt)};")
 
-    def coerce(self, code: str, src: Any, dst: Any) -> str:
-        if dst == FLOAT and src == INT:
-            return f"(double)({code})"
-        if dst == INT and src == FLOAT:
-            return f"_babel_to_int({code})"
-        return code
+    def bad_value(self, code: str, dst: Any, msg: str) -> str:
+        import json as _json
+        return f"(({code}), _babel_die({_json.dumps(msg)}), {self.default(dst)})"
+
+    def _list_conv_fn(self, src: Any, dst: Any) -> Any:
+        """Name of a generated list-conversion function, or None."""
+        se, de = src[1], dst[1]
+        elem_conv = {(INT, FLOAT): "_babel_int_to_double", (INT, NUMBER): "_babel_num_i",
+                     (FLOAT, NUMBER): "_babel_num_f", (NUMBER, INT): "_babel_num_to_int",
+                     (NUMBER, FLOAT): "_babel_num_to_float"}.get((se, de))
+        if elem_conv is None and is_list(se) and is_list(de):
+            elem_conv = self._list_conv_fn(se, de)
+        if elem_conv is None:
+            return None
+        src_name, dst_name = self.lname(src), self.lname(dst)
+        fn = f"_babel_conv_{src_name}_to_{dst_name}"
+        if fn not in self.conversions:
+            self.conversions[fn] = (src_name, dst_name, elem_conv)
+        return fn
+
+    def list_coerce(self, code: str, src: Any, dst: Any) -> str:
+        fn = self._list_conv_fn(src, dst)
+        if fn:
+            return f"{fn}({code})"
+        return self.bad_value(code, dst, self._bad_msg(src, dst))
 
     def arith(self, op: str, a: str, lt: Any, b: str, rt: Any) -> str:
         if lt == INT and rt == INT:
@@ -1342,8 +1628,8 @@ class CEmitter(CLike):
 
     def x_range(self, n: tuple) -> str:
         self.lname(("list", INT))
-        step = self.expr(n[3]) if n[3] is not None else "1"
-        return f"_babel_range({self.expr(n[1])}, {self.expr(n[2])}, {step})"
+        step = self.val(n[3], INT) if n[3] is not None else "1"
+        return f"_babel_range({self.val(n[1], INT)}, {self.val(n[2], INT)}, {step})"
 
     def x_index(self, n: tuple) -> str:
         if self.tt(n[1]) == STRING:
@@ -1409,18 +1695,27 @@ class CEmitter(CLike):
         items = [(x, None) for x in args]
         if fname == "MEM_NEW":
             self.lname(("list", INT))
-            return f"MEM_NEW({a[0]})"
+            return f"MEM_NEW({self.val(args[0], INT)})"
         if fname == "MEM_GET":
             self.lname(("list", INT))
-            return self.sequenced_codes(items, a, lambda c: f"MEM_GET({c[0]}, {c[1]})")
+            items = [(args[0], None), (args[1], INT)]
+            codes = [a[0], self.val(args[1], INT)]
+            return self.sequenced_codes(items, codes, lambda c: f"MEM_GET({c[0]}, {c[1]})")
         if fname == "MEM_SET":
-            return self.sequenced_codes(items, a, lambda c: f"MEM_SET({c[0]}, {c[1]}, {c[2]})")
+            items = [(args[0], None), (args[1], INT), (args[2], INT)]
+            codes = [a[0], self.val(args[1], INT), self.val(args[2], INT)]
+            return self.sequenced_codes(items, codes, lambda c: f"MEM_SET({c[0]}, {c[1]}, {c[2]})")
         if fname in ("MEM_LEN", "len"):
             return self.x_len(("len", args[0]))
         t = self.tt(args[0])
         if fname == "abs":
+            if t == NUMBER:
+                return self.num_abs(a[0])
             return f"({'fabs' if t == FLOAT else '_babel_abs_i'}({a[0]}))"
         if fname in ("min", "max"):
+            types = [self.tt(x) for x in args]
+            if NUMBER in types:
+                return self.sequenced_codes(items, a, lambda c: self.num_minmax(fname, c, types))
             op = "<" if fname == "min" else ">"
             return self.sequenced_codes(items, a, lambda c: f"(({c[0]}) {op} ({c[1]}) ? ({c[0]}) : ({c[1]}))")
         return super().call_builtin(fname, args)

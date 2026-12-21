@@ -15,7 +15,7 @@ from __future__ import annotations
 from typing import Any
 
 from babel_codegen import CodegenError, Emitter, is_list, is_obj
-from babel_typer import BOOL, FLOAT, INT, STRING, VOID, FuncInfo, tree
+from babel_typer import BOOL, FLOAT, INT, NUMBER, STRING, VOID, FuncInfo, tree
 
 _SHOW = [
     "trait Show { fn show(&self) -> String; }",
@@ -34,6 +34,7 @@ _SHOW = [
     "    }",
     "}",
     "impl<T: Show> Show for Rc<RefCell<T>> { fn show(&self) -> String { self.borrow().show() } }",
+    "impl Show for _BabelNumber { fn show(&self) -> String { if self.is_int { self.i.show() } else { self.f.show() } } }",
 ]
 
 _HELPERS: dict[str, list[str]] = {
@@ -126,6 +127,57 @@ _HELPERS: dict[str, list[str]] = {
         "}",
     ],
     "_babel_set": ["fn _babel_set(b: &Rc<RefCell<Vec<i64>>>, i: i64, v: i64) -> i64 { b.borrow_mut()[i as usize] = v; v }"],
+    "_babel_mem_new": [
+        "fn _babel_mem_new(size: i64) -> Rc<RefCell<Vec<i64>>> {",
+        "    if size < 0 { panic!(\"MEM_NEW size cannot be negative\"); }",
+        "    Rc::new(RefCell::new(vec![0; size as usize]))",
+        "}",
+    ],
+    "_BabelNumber": [
+        "// A `number`: whole or decimal, decided at runtime (int ** int).",
+        "#[derive(Clone, Copy)]",
+        "struct _BabelNumber { i: i64, f: f64, is_int: bool }",
+        "impl Default for _BabelNumber { fn default() -> Self { _babel_num_i(0) } }",
+        "impl PartialEq for _BabelNumber { fn eq(&self, other: &Self) -> bool { _babel_num_cmp(*self, *other) == 0 } }",
+        "fn _babel_num_i(v: i64) -> _BabelNumber { _BabelNumber { i: v, f: v as f64, is_int: true } }",
+        "fn _babel_num_f(v: f64) -> _BabelNumber { _BabelNumber { i: 0, f: v, is_int: false } }",
+        "fn _babel_num_to_int(v: _BabelNumber) -> i64 { if !v.is_int { panic!(\"type error: expected a whole number but got a decimal (annotations are enforced, not converted)\"); } v.i }",
+        "fn _babel_num_to_float(v: _BabelNumber) -> f64 { if v.is_int { v.i as f64 } else { v.f } }",
+        "fn _babel_num_cmp_int_float(i: i64, f: f64) -> i64 {",
+        "    if f >= 9223372036854775808.0 { return -1; }",
+        "    if f < -9223372036854775808.0 { return 1; }",
+        "    if f == f.floor() { let j = f as i64; return if i < j { -1 } else if i > j { 1 } else { 0 }; }",
+        "    if i <= f.floor() as i64 { -1 } else { 1 }",
+        "}",
+        "fn _babel_num_cmp(a: _BabelNumber, b: _BabelNumber) -> i64 {",
+        "    if a.is_int && b.is_int { return if a.i < b.i { -1 } else if a.i > b.i { 1 } else { 0 }; }",
+        "    if !a.is_int && !b.is_int { return if a.f < b.f { -1 } else if a.f > b.f { 1 } else { 0 }; }",
+        "    if a.is_int { return _babel_num_cmp_int_float(a.i, b.f); }",
+        "    -_babel_num_cmp_int_float(b.i, a.f)",
+        "}",
+    ],
+    "_babel_num_add": [
+        "fn _babel_num_add(a: _BabelNumber, b: _BabelNumber) -> _BabelNumber { if a.is_int && b.is_int { _babel_num_i(_babel_add_i(a.i, b.i)) } else { _babel_num_f(_babel_add_f(_babel_num_to_float(a), _babel_num_to_float(b))) } }",
+        "fn _babel_num_sub(a: _BabelNumber, b: _BabelNumber) -> _BabelNumber { if a.is_int && b.is_int { _babel_num_i(_babel_sub_i(a.i, b.i)) } else { _babel_num_f(_babel_sub_f(_babel_num_to_float(a), _babel_num_to_float(b))) } }",
+        "fn _babel_num_mul(a: _BabelNumber, b: _BabelNumber) -> _BabelNumber { if a.is_int && b.is_int { _babel_num_i(_babel_mul_i(a.i, b.i)) } else { _babel_num_f(_babel_mul_f(_babel_num_to_float(a), _babel_num_to_float(b))) } }",
+        "fn _babel_num_mod(a: _BabelNumber, b: _BabelNumber) -> _BabelNumber { if a.is_int && b.is_int { _babel_num_i(_babel_mod(a.i, b.i)) } else { _babel_num_f(_babel_fmod(_babel_num_to_float(a), _babel_num_to_float(b))) } }",
+        "fn _babel_num_pow(a: _BabelNumber, b: _BabelNumber) -> _BabelNumber {",
+        "    if a.is_int && b.is_int {",
+        "        if b.i >= 0 { return _babel_num_i(_babel_pow_i(a.i, b.i)); }",
+        "        return _babel_num_f(_babel_pow(a.i as f64, b.i as f64));",
+        "    }",
+        "    _babel_num_f(_babel_pow(_babel_num_to_float(a), _babel_num_to_float(b)))",
+        "}",
+        "fn _babel_num_neg(a: _BabelNumber) -> _BabelNumber { if a.is_int { _babel_num_i(_babel_neg_i(a.i)) } else { _babel_num_f(_babel_finite(-a.f)) } }",
+        "fn _babel_num_abs(a: _BabelNumber) -> _BabelNumber { if a.is_int { _babel_num_i(_babel_abs_i(a.i)) } else { _babel_num_f(a.f.abs()) } }",
+        "fn _babel_num_min(a: _BabelNumber, b: _BabelNumber) -> _BabelNumber { if _babel_num_cmp(a, b) <= 0 { a } else { b } }",
+        "fn _babel_num_max(a: _BabelNumber, b: _BabelNumber) -> _BabelNumber { if _babel_num_cmp(a, b) >= 0 { a } else { b } }",
+    ],
+    "_babel_list_convert": [
+        "fn _babel_list_convert<T, U, F: Fn(&U) -> T>(v: Rc<RefCell<Vec<U>>>, f: F) -> Rc<RefCell<Vec<T>>> {",
+        "    Rc::new(RefCell::new(v.borrow().iter().map(|x| f(x)).collect()))",
+        "}",
+    ],
 }
 
 
@@ -158,6 +210,8 @@ class RustEmitter(Emitter):
             return "i64"
         if t == FLOAT:
             return "f64"
+        if t == NUMBER:
+            return "_BabelNumber"
         if t == STRING:
             return "String"
         if t == BOOL:
@@ -175,6 +229,8 @@ class RustEmitter(Emitter):
             return "0"
         if t == FLOAT:
             return "0.0"
+        if t == NUMBER:
+            return "_babel_num_i(0)"
         if t == STRING:
             return "String::new()"
         if t == BOOL:
@@ -185,7 +241,7 @@ class RustEmitter(Emitter):
 
     @staticmethod
     def copy_type(t: Any) -> bool:
-        return t in (INT, FLOAT, BOOL, VOID)
+        return t in (INT, FLOAT, NUMBER, BOOL, VOID)
 
     # -- program -----------------------------------------------------------------
     def generate(self) -> str:
@@ -294,7 +350,7 @@ class RustEmitter(Emitter):
         return f"{self.rc(n[1])}.borrow().{self.name(n[2])}"
 
     def element(self, n: tuple) -> str:
-        return f"(*{self.rc(n[1])}.borrow().bat({self.expr(n[2])}))"
+        return f"(*{self.rc(n[1])}.borrow().bat({self.val(n[2], INT)}))"
 
     def expr(self, node: tuple) -> str:
         code = super().expr(node)
@@ -312,15 +368,71 @@ class RustEmitter(Emitter):
 
     def x_index(self, n: tuple) -> str:
         if self.tt(n[1]) == STRING:
-            return f"_babel_char(&{self.expr(n[1])}, {self.expr(n[2])})"
+            return f"_babel_char(&{self.expr(n[1])}, {self.val(n[2], INT)})"
         return self.element(n)
 
-    def coerce(self, code: str, src: Any, dst: Any) -> str:
-        if dst == FLOAT and src == INT:
-            return f"(({code}) as f64)"
-        if dst == INT and src == FLOAT:
-            return f"_babel_to_int({code})"
+    def int_to_float(self, code: str) -> str:
+        return f"(({code}) as f64)"
+
+    def bad_value(self, code: str, dst: Any, msg: str) -> str:
+        import json as _json
+        return "{ let _ = (" + code + "); panic!(" + _json.dumps(msg) + ") }"
+
+    def list_coerce(self, code: str, src: Any, dst: Any) -> str:
+        se, de = src[1], dst[1]
+        conv = {(INT, FLOAT): "|x: &i64| *x as f64",
+                (INT, NUMBER): "|x: &i64| _babel_num_i(*x)",
+                (FLOAT, NUMBER): "|x: &f64| _babel_num_f(*x)",
+                (NUMBER, INT): "|x: &_BabelNumber| _babel_num_to_int(*x)",
+                (NUMBER, FLOAT): "|x: &_BabelNumber| _babel_num_to_float(*x)"}.get((se, de))
+        if conv:
+            return f"_babel_list_convert({code}, {conv})"
+        if is_list(se) and is_list(de):
+            inner = self.coerce("x.clone()", se, de)
+            return f"_babel_list_convert({code}, |x: &{self.tn(se)}| {inner})"
+        return self.bad_value(code, dst, self._bad_msg(src, dst))
+
+    def _wrap_num(self, code: str, t: Any) -> str:
+        if t == INT:
+            return f"_babel_num_i({code})"
+        if t == FLOAT:
+            return f"_babel_num_f({code})"
         return code
+
+    def num_from_int(self, code: str) -> str:
+        return f"_babel_num_i({code})"
+
+    def num_from_float(self, code: str) -> str:
+        return f"_babel_num_f({code})"
+
+    def num_to_int(self, code: str) -> str:
+        return f"_babel_num_to_int({code})"
+
+    def num_to_float(self, code: str) -> str:
+        return f"_babel_num_to_float({code})"
+
+    def num_bin(self, op: str, a: str, lt: Any, b: str, rt: Any) -> str:
+        wa, wb = self._wrap_num(a, lt), self._wrap_num(b, rt)
+        if op == "/":
+            return f"_babel_div(_babel_num_to_float({wa}), _babel_num_to_float({wb}))"
+        name = {"+": "_babel_num_add", "-": "_babel_num_sub", "*": "_babel_num_mul",
+                "%": "_babel_num_mod", "**": "_babel_num_pow"}[op]
+        return f"{name}({wa}, {wb})"
+
+    def num_compare(self, op: str, a: str, lt: Any, b: str, rt: Any) -> str:
+        return f"(_babel_num_cmp({self._wrap_num(a, lt)}, {self._wrap_num(b, rt)}) {op} 0)"
+
+    def num_neg(self, a: str) -> str:
+        return f"_babel_num_neg({a})"
+
+    def num_abs(self, a: str) -> str:
+        return f"_babel_num_abs({a})"
+
+    def num_minmax(self, fname: str, codes: list, types: list) -> str:
+        out = self._wrap_num(codes[0], types[0])
+        for code, t in zip(codes[1:], types[1:]):
+            out = f"_babel_num_{fname}({out}, {self._wrap_num(code, t)})"
+        return out
 
     def x_cmp(self, n: tuple) -> str:
         if len(n[2]) == 1:
@@ -336,12 +448,24 @@ class RustEmitter(Emitter):
     def compare_codes(self, op: str, left: tuple, a: str, right: tuple, b: str) -> str:
         if op in ("in", "not in"):
             rt = self.tt(right)
+            if rt != STRING and is_list(rt):
+                a = self.coerce(a, self.tt(left), rt[1])
             code = self.str_contains(b, a) if rt == STRING else self.contains(b, rt, a)
             return code if op == "in" else f"(!{code})"
         if op in ("==", "!=") and is_list(self.tt(left)):
+            lt2, rt2 = self.tt(left), self.tt(right)
+            if is_list(rt2) and lt2 != rt2:
+                if self._list_convertible(rt2, lt2):
+                    b = self.coerce(b, rt2, lt2)
+                elif self._list_convertible(lt2, rt2):
+                    a = self.coerce(a, lt2, rt2)
+                else:
+                    return "false" if op == "==" else "true"
             code = f"({a} == {b})"
             return code if op == "==" else f"(!{code})"
         lt = self.tt(left)
+        if NUMBER in (lt, self.tt(right)):
+            return self.num_compare(op, a, lt, b, self.tt(right))
         if is_obj(lt) and op in ("==", "!="):
             same = f"Rc::ptr_eq(&{a}, &{b})"
             return same if op == "==" else f"(!{same})"
@@ -382,16 +506,24 @@ class RustEmitter(Emitter):
         bt = self.tt(base)
         elem = bt[1] if is_list(bt) else INT
         i, v, holder = self.tmp("i"), self.tmp("v"), self.tmp("base")
-        self.w(f"{{ let {holder} = {self.rc(base)}.clone(); let {i} = {self.expr(tree(s.index))}; let {v} = {self.val(value, elem)}; *{holder}.borrow_mut().bat_mut({i}) = {v}; }}")
+        self.w(f"{{ let {holder} = {self.rc(base)}.clone(); let {i} = {self.val(tree(s.index), INT)}; let {v} = {self.val(value, elem)}; *{holder}.borrow_mut().bat_mut({i}) = {v}; }}")
 
     def s_AddStmt(self, s: Any) -> None:
         node = tree(s.expr)
         t = self.scope.vars.get(s.name) or self.ty.main.vars.get(s.name)
-        if t in (INT, FLOAT) and self.tt(node) in (INT, FLOAT):
-            code = self.arith("+", self.name(s.name), t, self.expr(node), self.tt(node))
-            self.w(f"{self.name(s.name)} = {code};")
+        et = self.tt(node)
+        if t == NUMBER or et == NUMBER:
+            code = self.coerce(self.num_bin("+", self.name(s.name), t, self.expr(node), et), NUMBER, t)
+        elif t in (INT, FLOAT) and et in (INT, FLOAT):
+            result = FLOAT if FLOAT in (t, et) else INT
+            code = self.coerce(self.arith("+", self.name(s.name), t, self.expr(node), et), result, t)
+        elif t == STRING or et == STRING:
+            code = self.coerce(self.concat([(self.name(s.name), t), (self.expr(node), et)]), STRING, t)
+        elif is_list(t) and is_list(et):
+            code = self.coerce(self.list_concat(self.name(s.name), self.expr(node), t), et, t)
         else:
-            self.w(f"{self.name(s.name)} += {self.val(node, t)};")
+            code = self.bad_value(self.expr(node), t, self._bad_msg(et, t))
+        self.w(f"{self.name(s.name)} = {code};")
 
     def s_AppendStmt(self, s: Any) -> None:
         value = tree(s.expr)
@@ -415,7 +547,7 @@ class RustEmitter(Emitter):
         loop_name = self.tmp("x")
         if parts:
             start, end, step = parts
-            lo, hi = self.expr(start), self.expr(end)
+            lo, hi = self.val(start, INT), self.val(end, INT)
             if "borrow" in lo or "borrow" in hi:
                 # A borrow temporary in the range expression would live for
                 # the whole loop and panic when the body mutates the list
@@ -435,7 +567,13 @@ class RustEmitter(Emitter):
             self.w(f"let {holder} = {self.rc(it)}.borrow().clone();")
             self.w(f"for {loop_name} in {holder} {{")
         self.level += 1
-        self.w(f"{var} = {loop_name};")
+        vt = self.scope.vars.get(s.var)
+        if parts:
+            elem = INT
+        else:
+            it_type = self.tt(it)
+            elem = it_type[1] if is_list(it_type) else None
+        self.w(f"{var} = {self.coerce(loop_name, elem, vt) if elem is not None else loop_name};")
         self.block(s.body)
         self.level -= 1
         self.w("}")
@@ -473,8 +611,8 @@ class RustEmitter(Emitter):
         return f"({self.rc(n[1])}.borrow().len() as i64)"
 
     def x_range(self, n: tuple) -> str:
-        step = self.expr(n[3]) if n[3] is not None else "1"
-        return f"_babel_range({self.expr(n[1])}, {self.expr(n[2])}, {step})"
+        step = self.val(n[3], INT) if n[3] is not None else "1"
+        return f"_babel_range({self.val(n[1], INT)}, {self.val(n[2], INT)}, {step})"
 
     def x_new(self, n: tuple) -> str:
         cls = self.ty.classes[n[1]]
@@ -561,20 +699,26 @@ class RustEmitter(Emitter):
     def call_builtin(self, fname: str, args: list[tuple]) -> str:
         a = [self.expr(x) for x in args]
         if fname == "MEM_NEW":
-            return f"Rc::new(RefCell::new(vec![0; ({a[0]}) as usize]))"
+            return f"_babel_mem_new({self.val(args[0], INT)})"
         if fname == "MEM_GET":
-            return f"{self.rc(args[0])}.borrow()[({a[1]}) as usize]"
+            return f"{self.rc(args[0])}.borrow()[({self.val(args[1], INT)}) as usize]"
         if fname == "MEM_SET":
-            return f"_babel_set(&{self.rc(args[0])}, {a[1]}, {a[2]})"
+            return f"_babel_set(&{self.rc(args[0])}, {self.val(args[1], INT)}, {self.val(args[2], INT)})"
         if fname in ("MEM_LEN", "len"):
             return self.x_len(("len", args[0]))
         t = self.tt(args[0])
         cast = "f64" if t == FLOAT else "i64"
         if fname == "abs":
+            if t == NUMBER:
+                return self.num_abs(a[0])
             if t == INT:
                 return f"_babel_abs_i({a[0]})"
             return f"(({a[0]}) as {cast}).abs()"
         if fname in ("min", "max"):
+            types = [self.tt(x) for x in args]
+            if NUMBER in types:
+                return self.num_minmax(fname, a, types)
+            cast = "f64" if FLOAT in types else "i64"
             return f"(({a[0]}) as {cast}).{fname}(({a[1]}) as {cast})"
         return super().call_builtin(fname, args)
 
