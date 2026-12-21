@@ -1,0 +1,48 @@
+COMMENT Deterministic quantized neural-net-ish workload: integer weights,
+COMMENT dot products, ReLU, a training-like update loop, nested lists and
+COMMENT objects. Output is a checksum every target must reproduce exactly.
+class Neuron
+    function init(weights: array[int], bias)
+        this.weights = weights
+        this.bias = bias
+    function fire(inputs: array[int])
+        acc = this.bias
+        for i in 0 to LENGTH OF inputs - 1
+            acc = acc + this.weights[i] * inputs[i]
+        if acc < 0
+            return 0
+        return acc
+
+function dot(a: array[int], b: array[int])
+    acc = 0
+    for i in 0 to LENGTH OF a - 1
+        acc = acc + a[i] * b[i]
+    return acc
+
+w1 = [3, -1, 2, 0]
+n1 = NEW Neuron WITH w1 AND 5
+n2 = NEW Neuron WITH [-2, 4, 1, 1] AND -3
+n3 = NEW Neuron WITH [1, 1, -4, 2] AND 0
+m1 = NEW Neuron WITH [2, -3, 1] AND 4
+m2 = NEW Neuron WITH [-1, 2, 5] AND -2
+checksum = 0
+for epoch in 1 to 40
+    inputs = [epoch % 7 - 3, epoch % 5, 2 - epoch % 3, epoch % 4 - 1]
+    hidden = [n1.fire(inputs), n2.fire(inputs), n3.fire(inputs)]
+    outputs = [m1.fire(hidden), m2.fire(hidden)]
+    checksum = checksum + dot(outputs, [3, 7]) + hidden[0] - hidden[2]
+    SET w1[0] TO w1[0] + (epoch % 3 - 1)
+print checksum
+print dot([1, 2, 3], [4, 5, 6])
+grid = []
+for r in 0 to 9
+    row = []
+    for c in 0 to 9
+        append (r * 10 + c) % 7 to row
+    append row to grid
+total = 0
+for each row in grid
+    for each cell in row
+        total = total + cell * cell
+print total
+print LENGTH OF grid + LENGTH OF grid[0]

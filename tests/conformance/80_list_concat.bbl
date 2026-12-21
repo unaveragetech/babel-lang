@@ -1,0 +1,10 @@
+COMMENT Adding two lists joins them into a new list
+print [1, 2] + [3, 4]
+print ["a"] + ["b", "c"]
+print [[1], [2]] + [[3]]
+xs = [1]
+ys = xs + [2]
+print xs
+print ys
+print [] + [7]
+print LENGTH OF ([1, 2] + [3])

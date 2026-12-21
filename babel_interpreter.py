@@ -13,6 +13,8 @@ import re
 import shutil
 import subprocess  # nosec B404 - required for controlled cross-language compilation/execution
 import sys
+import tempfile
+import time
 import types
 from typing import Any, Optional
 
@@ -303,13 +305,26 @@ class ContinueSignal(Exception):
 
 # IMPORT normally loads any Python module: a Babel program is then as trusted
 # as a Python program. When BABEL_RESTRICT_IMPORTS=1 (the browser IDE sets it
-# for every program it runs), IMPORT may only load this allowlist of safe
+# for every program it runs), IMPORT may only load this allowlist of
 # standard-library modules, and IMPORT BABEL file modules are refused. That
 # keeps a program pasted into the IDE from reaching os/sys/subprocess.
+#
+# The allowlist is NOT a sandbox. It was audited for capabilities reachable
+# through Babel syntax: `string` was removed because string.Formatter (like
+# str.format, also blocked below in restricted mode) reaches attributes
+# through format specs, bypassing the dunder block. The remaining modules
+# expose computation only, but several can burn CPU (re backtracking,
+# itertools.count, math.factorial, time.sleep); the IDE's run timeout is
+# the bound there. Do not run untrusted programs outside the IDE's
+# localhost-only, exact-same-origin server.
 RESTRICTED_IMPORT_ALLOWLIST = frozenset({
     "collections", "datetime", "itertools", "json", "math", "random",
-    "re", "statistics", "string", "time",
+    "re", "statistics", "time",
 })
+
+# Attribute names refused in restricted mode: format specs can reach
+# dunder attributes ("{0.__class__}".format(x)) that Babel syntax blocks.
+RESTRICTED_ATTRS = frozenset({"format", "format_map", "Formatter"})
 
 
 def imports_restricted() -> bool:
@@ -335,8 +350,10 @@ def restricted_import_problem(stmt: "ImportStmt") -> Optional[str]:
 
 
 def restricted_import_diagnostics(program: "Program") -> list[str]:
-    """Every restricted-mode IMPORT refusal in the program, for `check`."""
+    """Every restricted-mode IMPORT/attribute refusal in the program, for `check`."""
     problems: list[str] = []
+    if not imports_restricted():
+        return problems
 
     def walk(body: list) -> None:
         for stmt in body:
@@ -344,6 +361,22 @@ def restricted_import_diagnostics(program: "Program") -> list[str]:
                 problem = restricted_import_problem(stmt)
                 if problem:
                     problems.append(problem)
+            for attr in ("expr", "condition", "iterable", "index", "target"):
+                text = getattr(stmt, attr, None)
+                if isinstance(text, str):
+                    for name in RESTRICTED_ATTRS:
+                        if re.search(rf"\.{name}\b", text):
+                            problems.append(
+                                f"Line {stmt.line}: `.{name}` is not available in the browser IDE "
+                                "(format specs can reach private attributes)."
+                            )
+            for arg in getattr(stmt, "args", None) or []:
+                for name in RESTRICTED_ATTRS:
+                    if re.search(rf"\.{name}\b", arg):
+                        problems.append(
+                            f"Line {stmt.line}: `.{name}` is not available in the browser IDE "
+                            "(format specs can reach private attributes)."
+                        )
             for attr in ("body", "methods"):
                 nested = getattr(stmt, attr, None)
                 if isinstance(nested, list):
@@ -1357,9 +1390,13 @@ class BabelRuntimeInterpreter:
         return [0 for _ in range(count)]
 
     def _mem_get(self, buf: Any, idx: Any) -> Any:
+        if not 0 <= int(idx) < len(buf):
+            raise BabelError(f"MEM_GET position {idx} is out of range")
         return buf[int(idx)]
 
     def _mem_set(self, buf: Any, idx: Any, value: Any) -> Any:
+        if not 0 <= int(idx) < len(buf):
+            raise BabelError(f"MEM_SET position {idx} is out of range")
         buf[int(idx)] = value
         return value
 
@@ -1429,6 +1466,15 @@ class BabelRuntimeInterpreter:
     def _run_block(self, body: list[Statement], env: dict[str, Any]) -> None:
         for stmt in body:
             self._current_line = stmt.line
+            try:
+                self._run_stmt(stmt, env)
+            except (ReturnSignal, BreakSignal, ContinueSignal, BabelError):
+                raise
+            except Exception as exc:
+                raise BabelError(f"Line {stmt.line}: {exc}") from exc
+
+    def _run_stmt(self, stmt: Statement, env: dict[str, Any]) -> None:
+        if True:
             if isinstance(stmt, AssignStmt):
                 env[stmt.name] = self._eval(stmt.expr, env)
             elif isinstance(stmt, SetAttrStmt):
@@ -1440,16 +1486,27 @@ class BabelRuntimeInterpreter:
                 pointer.set(self._eval(stmt.expr, env))
             elif isinstance(stmt, SetIndexStmt):
                 container = self._lookup(stmt.name, env) if re.fullmatch(r"[A-Za-z_]\w*", stmt.name) else self._eval(stmt.name, env)
-                container[self._eval(stmt.index, env)] = self._eval(stmt.expr, env)
+                index = self._eval(stmt.index, env)
+                value = self._eval(stmt.expr, env)
+                if isinstance(container, list) and type(index) is not int:
+                    raise BabelError(f"Line {stmt.line}: a list position must be a whole number")
+                try:
+                    container[index] = value
+                except IndexError:
+                    raise BabelError(f"Line {stmt.line}: position {index} is out of range") from None
             elif isinstance(stmt, AddStmt):
-                env[stmt.name] = env.get(stmt.name, 0) + self._eval(stmt.expr, env)
+                from babel_expr import _add as _babel_add_values
+                try:
+                    env[stmt.name] = _babel_add_values(env.get(stmt.name, 0), self._eval(stmt.expr, env))
+                except ExprError as exc:
+                    raise BabelError(f"Line {stmt.line}: {exc}") from exc
             elif isinstance(stmt, AppendStmt):
                 if "." in stmt.name:
                     self._eval(stmt.name, env).append(self._eval(stmt.expr, env))
-                    continue
-                if stmt.name not in env and stmt.name not in self._globals:
-                    env[stmt.name] = []
-                self._lookup(stmt.name, env).append(self._eval(stmt.expr, env))
+                else:
+                    if stmt.name not in env and stmt.name not in self._globals:
+                        env[stmt.name] = []
+                    self._lookup(stmt.name, env).append(self._eval(stmt.expr, env))
             elif isinstance(stmt, PrintStmt):
                 self.output.append(self._eval_print(stmt.expr, env))
             elif isinstance(stmt, ReturnStmt):
@@ -1494,7 +1551,10 @@ class BabelRuntimeInterpreter:
                     if guard > 1_000_000:
                         raise BabelError(f"Line {stmt.line}: loop exceeded safety limit")
             elif isinstance(stmt, ForStmt):
-                for value in self._eval(stmt.iterable, env):
+                iterable = self._eval(stmt.iterable, env)
+                if isinstance(iterable, list):
+                    iterable = list(iterable)  # a snapshot: appending in the body does not extend the loop
+                for value in iterable:
                     env[stmt.var] = value
                     try:
                         self._run_block(stmt.body, env)
@@ -1644,6 +1704,13 @@ class _RuntimeContext(ExprContext):
     def is_pointer(self, value: Any) -> bool:
         return isinstance(value, BabelPointer)
 
+    def check_attr(self, name: str) -> None:
+        if imports_restricted() and name in RESTRICTED_ATTRS:
+            raise ExprError(
+                f"`.{name}` is not available in the browser IDE "
+                "(format specs can reach private attributes)"
+            )
+
 
 class BabelPointer:
     def __init__(self, env: dict[str, Any], name: str):
@@ -1763,9 +1830,13 @@ class PythonGenerator(CodeGenerator):
                     "    return [0 for _ in range(int(size))]",
                     "",
                     "def MEM_GET(buf, idx):",
+                    "    if not 0 <= int(idx) < len(buf):",
+                    "        raise IndexError(f'MEM_GET position {idx} is out of range')",
                     "    return buf[int(idx)]",
                     "",
                     "def MEM_SET(buf, idx, value):",
+                    "    if not 0 <= int(idx) < len(buf):",
+                    "        raise IndexError(f'MEM_SET position {idx} is out of range')",
                     "    buf[int(idx)] = value",
                     "    return value",
                     "",
@@ -1787,7 +1858,10 @@ class PythonGenerator(CodeGenerator):
         lines.extend(self._block(main, 0))
         body = "\n".join(lines)
         extra: list[str] = []
-        if "_babel_add(" in body:
+        # Checked arithmetic and friends, emitted only when used. These carry
+        # the same error contract as the interpreter: signed 64-bit whole
+        # numbers, division by zero is an error, decimals stay finite.
+        if re.search(r"_babel_(add|sub|mul|div|mod|pow|neg|abs|range|snapshot|set_index|set_attr)\(", body):
             if "def _babel_text" not in body:
                 extra += [
                     "def _babel_text(value, _isa=isinstance, _bool=bool, _float=float, _int=int, _str=str, _seq=(list, tuple)):",
@@ -1801,14 +1875,73 @@ class PythonGenerator(CodeGenerator):
                     "",
                 ]
             extra += [
-                "def _babel_add(a, b, _isa=isinstance, _str=str):",
+                "def _babel_check(value, _type=type, _int=int, _float=float, _isa=isinstance, _complex=complex):",
+                "    if _type(value) is _int and not -9223372036854775808 <= value <= 9223372036854775807:",
+                "        raise OverflowError('whole number overflow: whole numbers must fit in signed 64 bits')",
+                "    if _type(value) is _float and (value != value or value in (_float('inf'), _float('-inf'))):",
+                "        raise OverflowError('number too large: decimal result is not finite')",
+                "    if _isa(value, _complex):",
+                "        raise ValueError('that power has no real-number answer')",
+                "    return value",
+                "",
+                "def _babel_add(a, b, _isa=isinstance, _str=str, _list=list):",
                 "    if _isa(a, _str) or _isa(b, _str):",
                 "        return _babel_text(a) + _babel_text(b)",
-                "    return a + b",
+                "    if _isa(a, _list) and _isa(b, _list):",
+                "        return a + b",
+                "    if _isa(a, _list) or _isa(b, _list):",
+                "        raise TypeError('a list can only be added to another list (or joined to text)')",
+                "    return _babel_check(a + b)",
+                "",
+                "def _babel_sub(a, b):",
+                "    return _babel_check(a - b)",
+                "",
+                "def _babel_mul(a, b):",
+                "    return _babel_check(a * b)",
+                "",
+                "def _babel_div(a, b):",
+                "    if b == 0:",
+                "        raise ZeroDivisionError('cannot divide by zero')",
+                "    return _babel_check(a / b)",
+                "",
+                "def _babel_mod(a, b):",
+                "    if b == 0:",
+                "        raise ZeroDivisionError('cannot divide by zero (remainder by zero)')",
+                "    return _babel_check(a % b)",
+                "",
+                "def _babel_pow(a, b):",
+                "    if a == 0 and b < 0:",
+                "        raise ZeroDivisionError('cannot divide by zero (zero to a negative power)')",
+                "    try:",
+                "        return _babel_check(a ** b)",
+                "    except OverflowError:",
+                "        raise OverflowError('number too large: power result is not finite') from None",
+                "",
+                "def _babel_neg(a):",
+                "    return _babel_check(-a)",
+                "",
+                "def _babel_abs(a, _abs=abs):",
+                "    return _babel_check(_abs(a))",
+                "",
+                "def _babel_range(start, end, step, _range=range):",
+                "    if step == 0:",
+                "        raise ValueError('RANGE step cannot be 0')",
+                "    return _range(start, end + (1 if step > 0 else -1), step)",
+                "",
+                "def _babel_snapshot(values, _isa=isinstance, _list=list):",
+                "    return _list(values) if _isa(values, _list) else values",
+                "",
+                "def _babel_set_index(container, index, value):",
+                "    container[index] = value",
+                "    return value",
+                "",
+                "def _babel_set_attr(obj, name, value, _setattr=setattr):",
+                "    _setattr(obj, name, value)",
+                "    return value",
                 "",
             ]
         if "_babel_len(" in body and "def _babel_len" not in body:
-            extra += ["def _babel_len(obj):", "    return len(obj)", ""]
+            extra += ["def _babel_len(obj, _len=len):", "    return _len(obj)", ""]
         if extra:
             head = []
             if "from typing import Any" in lines[:2]:
@@ -1852,14 +1985,18 @@ class PythonGenerator(CodeGenerator):
             if isinstance(stmt, AssignStmt):
                 lines.append(f"{ind}{stmt.name} = {self.expr(stmt.expr)}")
             elif isinstance(stmt, SetAttrStmt):
-                target = re.sub(r"\bthis\.", "self.", stmt.target)
-                lines.append(f"{ind}{target} = {self.expr(stmt.expr)}")
+                target = parse_expression(stmt.target)
+                if target[0] == "attr":
+                    base = self._py(target[1])
+                    lines.append(f"{ind}_babel_set_attr({base}, {target[2]!r}, {self.expr(stmt.expr)})")
+                else:
+                    lines.append(f"{ind}{re.sub(r'\bthis\.', 'self.', stmt.target)} = {self.expr(stmt.expr)}")
             elif isinstance(stmt, SetDerefStmt):
                 lines.append(f"{ind}_babel_set_deref({self.expr(stmt.pointer_expr)}, {self.expr(stmt.expr)})")
             elif isinstance(stmt, SetIndexStmt):
-                lines.append(f"{ind}{stmt.name}[{self.expr(stmt.index)}] = {self.expr(stmt.expr)}")
+                lines.append(f"{ind}_babel_set_index({self.expr(stmt.name)}, {self.expr(stmt.index)}, {self.expr(stmt.expr)})")
             elif isinstance(stmt, AddStmt):
-                lines.append(f"{ind}{stmt.name} += {self.expr(stmt.expr)}")
+                lines.append(f"{ind}{stmt.name} = _babel_add({stmt.name}, {self.expr(stmt.expr)})")
             elif isinstance(stmt, AppendStmt):
                 lines.append(f"{ind}{stmt.name}.append({self.expr(stmt.expr)})")
             elif isinstance(stmt, PrintStmt):
@@ -1898,7 +2035,14 @@ class PythonGenerator(CodeGenerator):
                 lines.append(f"{ind}while {self.condition(stmt.condition)}:")
                 lines.extend(self._block(stmt.body, indent + 1) or [f"{ind}    pass"])
             elif isinstance(stmt, ForStmt):
-                lines.append(f"{ind}for {stmt.var} in {self.expr(stmt.iterable)}:")
+                iterable = self.expr(stmt.iterable)
+                try:
+                    is_range = parse_expression(stmt.iterable)[0] == "range"
+                except ExprError:
+                    is_range = False
+                if not is_range:
+                    iterable = f"_babel_snapshot({iterable})"
+                lines.append(f"{ind}for {stmt.var} in {iterable}:")
                 lines.extend(self._block(stmt.body, indent + 1) or [f"{ind}    pass"])
         return lines
 
@@ -1916,6 +2060,10 @@ class PythonGenerator(CodeGenerator):
     def _py(self, node: tuple) -> str:
         kind = node[0]
         if kind == "num":
+            if isinstance(node[1], int) and abs(node[1]) > 2 ** 63 - 1:
+                raise BabelError(f"whole number {node[1]} does not fit in signed 64 bits")
+            if isinstance(node[1], float) and node[1] in (float("inf"), float("-inf")):
+                raise BabelError("number too large: decimal literal is not finite")
             return repr(node[1])
         if kind == "str":
             return repr(node[1])
@@ -1928,12 +2076,16 @@ class PythonGenerator(CodeGenerator):
         if kind == "dict":
             return "{" + ", ".join(f"{self._py(k)}: {self._py(v)}" for k, v in node[1]) + "}"
         if kind == "un":
-            return f"({node[1]}{self._py(node[2])})"
+            if node[1] == "-" and node[2][0] == "num" and node[2][1] == 2 ** 63:
+                return "(-9223372036854775807 - 1)"
+            if node[1] == "-":
+                return f"_babel_neg({self._py(node[2])})"
+            return f"(+{self._py(node[2])})"
         if kind == "bin":
             a, b = self._py(node[2]), self._py(node[3])
-            if node[1] == "+" and not (self._numeric(node[2]) and self._numeric(node[3])):
-                return f"_babel_add({a}, {b})"
-            return f"({a} {node[1]} {b})"
+            helper = {"+" : "_babel_add", "-": "_babel_sub", "*": "_babel_mul",
+                      "/": "_babel_div", "%": "_babel_mod", "**": "_babel_pow"}[node[1]]
+            return f"{helper}({a}, {b})"
         if kind == "and":
             return f"({self._py(node[1])} and {self._py(node[2])})"
         if kind == "or":
@@ -1946,8 +2098,15 @@ class PythonGenerator(CodeGenerator):
                 out += f" {op} {self._py(rhs)}"
             return f"({out})"
         if kind == "call":
+            if node[1][0] == "name" and node[1][1] == "abs" and len(node[2]) == 1:
+                return f"_babel_abs({self._py(node[2][0])})"
             return f"{self._py(node[1])}({', '.join(self._py(a) for a in node[2])})"
         if kind == "attr":
+            if imports_restricted() and node[2] in RESTRICTED_ATTRS:
+                raise BabelError(
+                    f"`.{node[2]}` is not available in the browser IDE "
+                    "(format specs can reach private attributes)"
+                )
             return f"{self._py(node[1])}.{node[2]}"
         if kind == "index":
             return f"{self._py(node[1])}[{self._py(node[2])}]"
@@ -1962,7 +2121,7 @@ class PythonGenerator(CodeGenerator):
         if kind == "range":
             start, end = self._py(node[1]), self._py(node[2])
             step = self._py(node[3]) if node[3] is not None else "1"
-            return f"range({start}, {end} + (1 if {step} > 0 else -1), {step})"
+            return f"_babel_range({start}, {end}, {step})"
         if kind == "addr":
             return f"_BabelPointer(locals(), '{node[1]}')"
         if kind == "deref":
@@ -2020,7 +2179,9 @@ class PythonGenerator(CodeGenerator):
         return normalize_condition(self.expr(expr), "python")
 
     def print_expr(self, expr: str) -> str:
-        return "_babel_join(" + ", ".join(self.expr(part) for part in split_top_level(expr)) + ")"
+        # One expression, worked out once: print [1, 2] + [3] is a list
+        # concatenation, not two things joined as text.
+        return f"_babel_join({self.expr(expr)})"
 
     def _type(self, babel_type: Optional[str]) -> str:
         return {"int": "int", "string": "str", "bool": "bool"}.get(babel_type or "", "Any")
@@ -2787,141 +2948,146 @@ def _sanitizer_flags() -> list[str]:
 
 
 def _compile_native_source(commands: list[list[str]], exe: str, lang_name: str) -> bool:
+    """Build with the first compiler that succeeds.
+
+    A failed compile is a failure, full stop: an executable left over from an
+    earlier program is never run in its place. Callers build in a fresh
+    directory per invocation, and each attempt writes its own output file.
+    """
     if os.environ.get("BABEL_SANITIZE"):
-        os.environ.setdefault("ASAN_OPTIONS", "detect_leaks=0")  # generated programs never free
+        # Generated C frees everything through its arena at exit, and C++
+        # through RAII, so leak detection stays on.
+        os.environ.setdefault("ASAN_OPTIONS", "detect_leaks=1")
     # Linux keeps the maths library separate, so C programs that use floor/pow need -lm.
     libs = [] if os.name == "nt" or lang_name != "C" else ["-lm"]
-    commands = [command + _sanitizer_flags() + libs for command in commands]
-    for command in commands:
+    diagnostics: list[str] = []
+    for attempt, command in enumerate(commands):
+        attempt_exe = f"{exe}.{attempt}"
+        command = [attempt_exe if part == exe else part for part in command]
+        command = command + _sanitizer_flags() + libs
         source_dir = str(Path(command[1]).resolve().parent) if len(command) > 1 else None
         compile_proc = _run_command(command, cwd=source_dir)
-        if compile_proc.returncode == 0 or Path(exe).exists():
-            if compile_proc.returncode != 0:
-                print(f"{Path(command[0]).name} returned non-zero but executable exists; continuing.")
+        if compile_proc.returncode == 0 and Path(attempt_exe).exists():
+            shutil.move(attempt_exe, exe)
             return True
-
         output = compile_proc.stderr.strip() or compile_proc.stdout.strip()
         if output:
-            print(f"{Path(command[0]).name} compilation failed:")
-            print(output)
+            diagnostics.append(f"{Path(command[0]).name} compilation failed:\n{output}")
         else:
-            # Retry with verbose mode to surface toolchain/environment errors.
-            verbose_cmd = command + ["-v"]
-            verbose_proc = _run_command(verbose_cmd, cwd=source_dir)
-            verbose_output = verbose_proc.stderr.strip() or verbose_proc.stdout.strip()
-            if verbose_output:
-                print(f"{Path(command[0]).name} compilation failed (verbose):")
-                print(verbose_output)
-            else:
-                print(
-                    f"{Path(command[0]).name} failed without diagnostics (exit={compile_proc.returncode}). "
-                    f"{lang_name} code was generated, but execution was skipped."
-                )
+            diagnostics.append(
+                f"{Path(command[0]).name} failed without diagnostics (exit={compile_proc.returncode})."
+            )
+        Path(attempt_exe).unlink(missing_ok=True)
+    for line in diagnostics:
+        print(line)
+    print(f"{lang_name} code was generated, but execution was skipped.")
     return False
 
 
 def run_output_file_line_by_line(output_file: str, lang: str) -> int:
+    """Build (in a fresh directory, so nothing stale can run) and execute.
+
+    The build directory is removed afterwards; use -o to keep the generated
+    program itself.
+    """
+    build_dir = Path(tempfile.mkdtemp(prefix="babel-build-"))
+    try:
+        return _run_output_file(output_file, lang, build_dir)
+    finally:
+        shutil.rmtree(build_dir, ignore_errors=True)
+
+
+def _run_output_file(output_file: str, lang: str, build_dir: Path) -> int:
     print(f"Running {output_file} for language: {lang}")
     source_path = Path(output_file).resolve()
-    source_dir = str(source_path.parent)
+    cwd = str(build_dir)
     if lang == "python" or output_file.endswith(".py"):
         cmd = [sys.executable, str(source_path)]
-        cwd = source_dir
     elif lang == "js" or output_file.endswith(".js"):
         node = shutil.which("node")
         if not node:
             print("Node.js not found. JavaScript execution skipped.")
             return 2
         cmd = [node, str(source_path)]
-        cwd = source_dir
     elif lang == "ts" or output_file.endswith(".ts"):
         node = shutil.which("node")
         tsc = shutil.which("tsc")
         if not node or not tsc:
             print("node/tsc not found. TypeScript execution skipped.")
             return 2
-        compile_proc = _run_command([tsc, str(source_path), "--strict", "--target", "ES2018", "--module", "commonjs"], cwd=source_dir)
-        if compile_proc.returncode != 0:
+        compile_proc = _run_command(
+            [tsc, str(source_path), "--strict", "--target", "ES2018", "--module", "commonjs",
+             "--outDir", str(build_dir)],
+            cwd=cwd,
+        )
+        built = build_dir / (source_path.stem + ".js")
+        if compile_proc.returncode != 0 or not built.exists():
             print("TypeScript compilation failed:")
             print(compile_proc.stderr.strip() or compile_proc.stdout.strip())
-            return compile_proc.returncode
-        cmd = [node, str(source_path.with_suffix(".js"))]
-        cwd = source_dir
+            return compile_proc.returncode or 1
+        cmd = [node, str(built)]
     elif lang == "java" or output_file.endswith(".java"):
         javac = shutil.which("javac")
         java = shutil.which("java")
         if not javac or not java:
             print("javac/java not found. Java execution skipped.")
             return 2
-        compile_proc = _run_command([javac, "-encoding", "utf-8", str(source_path)], cwd=source_dir)
-        if compile_proc.returncode != 0:
-            print("Java compilation failed:")
-            print(compile_proc.stderr.strip())
-            return compile_proc.returncode
+        compile_proc = _run_command(
+            [javac, "-encoding", "utf-8", "-d", str(build_dir), str(source_path)], cwd=cwd
+        )
         class_name = source_path.stem
-        cmd = [java, "-Dstdout.encoding=UTF-8", "-Dfile.encoding=UTF-8", class_name]
-        cwd = source_dir
+        if compile_proc.returncode != 0 or not (build_dir / f"{class_name}.class").exists():
+            print("Java compilation failed:")
+            print(compile_proc.stderr.strip() or compile_proc.stdout.strip())
+            return compile_proc.returncode or 1
+        cmd = [java, "-XX:-UsePerfData", "-Dstdout.encoding=UTF-8", "-Dfile.encoding=UTF-8", "-cp", str(build_dir), class_name]
     elif lang == "rust" or output_file.endswith(".rs"):
         rustc = shutil.which("rustc") or ensure_rust()
         if not rustc:
             print("rustc not found. Rust execution skipped. Run: python tools/get_rust.py")
             return 2
-        exe = str(source_path.with_name(f"{source_path.stem}_rust.exe"))
-        compile_proc = _run_command([rustc, str(source_path), "-o", exe], cwd=source_dir)
-        if compile_proc.returncode != 0:
+        exe = str(build_dir / f"{source_path.stem}_rust.exe")
+        compile_proc = _run_command([rustc, str(source_path), "-o", exe], cwd=cwd)
+        if compile_proc.returncode != 0 or not Path(exe).exists():
             print("Rust compilation failed:")
-            print(compile_proc.stderr.strip())
-            return compile_proc.returncode
+            print(compile_proc.stderr.strip() or compile_proc.stdout.strip())
+            return compile_proc.returncode or 1
         cmd = [exe]
-        cwd = source_dir
-    elif lang == "c" or output_file.endswith(".c"):
-        exe = str(source_path.with_name(f"{source_path.stem}_c.exe"))
+    elif lang in ("c", "cpp") or output_file.endswith((".c", ".cpp")):
+        is_c = lang == "c" or output_file.endswith(".c")
+        exe = str(build_dir / f"{source_path.stem}_{'c' if is_c else 'cpp'}.exe")
         compile_commands = []
-        gcc = shutil.which("gcc")
-        clang = shutil.which("clang")
-        if gcc:
-            compile_commands.append([gcc, str(source_path), "-std=c11", "-O0", "-o", exe])
-            compile_commands.append([gcc, str(source_path), "-o", exe])
-        if clang:
-            compile_commands.append([clang, str(source_path), "-std=c11", "-O0", "-o", exe])
-            compile_commands.append([clang, str(source_path), "-o", exe])
+        if is_c:
+            for compiler, std in ((shutil.which("gcc"), "-std=c11"), (shutil.which("clang"), "-std=c11")):
+                if compiler:
+                    compile_commands.append([compiler, str(source_path), std, "-O0", "-o", exe])
+                    compile_commands.append([compiler, str(source_path), "-o", exe])
+        else:
+            for compiler in (shutil.which("g++"), shutil.which("clang++")):
+                if compiler:
+                    compile_commands.append([compiler, str(source_path), "-std=c++17", "-O0", "-o", exe])
+                    compile_commands.append([compiler, str(source_path), "-o", exe])
         if not compile_commands:
-            print("gcc or clang not found. C execution skipped.")
+            print(f"{'gcc or clang' if is_c else 'g++ or clang++'} not found. "
+                  f"{'C' if is_c else 'C++'} execution skipped.")
             return 2
-        if not _compile_native_source(compile_commands, exe, "C"):
+        if not _compile_native_source(compile_commands, exe, "C" if is_c else "C++"):
             return 1
         cmd = [exe]
-        cwd = source_dir
-    elif lang == "cpp" or output_file.endswith(".cpp"):
-        exe = str(source_path.with_name(f"{source_path.stem}_cpp.exe"))
-        compile_commands = []
-        gpp = shutil.which("g++")
-        clangpp = shutil.which("clang++")
-        if gpp:
-            compile_commands.append([gpp, str(source_path), "-std=c++17", "-O0", "-o", exe])
-            compile_commands.append([gpp, str(source_path), "-o", exe])
-        if clangpp:
-            compile_commands.append([clangpp, str(source_path), "-std=c++17", "-O0", "-o", exe])
-            compile_commands.append([clangpp, str(source_path), "-o", exe])
-        if not compile_commands:
-            print("g++ or clang++ not found. C++ execution skipped.")
-            return 2
-        if not _compile_native_source(compile_commands, exe, "C++"):
-            return 1
-        cmd = [exe]
-        cwd = source_dir
     else:
         print("Execution not implemented for this language.")
         return 2
 
+    started = time.perf_counter()
     result = _run_command(cmd, timeout=_seconds("BABEL_RUN_TIMEOUT", 60), cwd=cwd)
+    elapsed = time.perf_counter() - started
     print("Output:")
     if result.stdout.strip():
         print(result.stdout.strip())
     if result.stderr.strip():
         print("Error:")
         print(result.stderr.strip())
-    print("Time: 0.0000s\n")
+    print(f"Time: {elapsed:.4f}s\n")
     return result.returncode
 
 
@@ -2933,11 +3099,23 @@ def output_path_for(target_lang: TargetLang) -> str:
     return f"output.{extension_for(target_lang)}"
 
 
+_USAGE = """Usage: babel <input.bbl> <run|check|python|js|ts|java|rust|c|cpp> [flags]
+       babel run <input.bbl>
+       babel check <input.bbl> [--strict]
+Flags:
+  --strict               stricter diagnostics (check only)
+  --full-runtime-helpers emit the full Python helper prelude (targets only)
+  -o, --output PATH      write the generated program to PATH (targets only);
+                         without it, generated code goes to a fresh temporary
+                         build directory and nothing in your folder is touched"""
+
+
 def main(argv: Optional[list[str]] = None) -> int:
     """`babel_interpreter.py <input.bbl> <language|run|check> [flags]`.
 
     Returns the process exit code; the `babel` command (babel_cli.py) is the
-    friendlier front door and delegates here.
+    friendlier front door and delegates here. Argument parsing is strict:
+    an unknown flag or extra argument is an error, never silently ignored.
     """
     args = list(sys.argv[1:] if argv is None else argv)
     for stream in (sys.stdout, sys.stderr):  # Windows consoles default to a codepage without most of Unicode
@@ -2945,15 +3123,40 @@ def main(argv: Optional[list[str]] = None) -> int:
             stream.reconfigure(encoding="utf-8", errors="replace")
     os.environ.setdefault("PYTHONIOENCODING", "utf-8")
     if len(args) < 2:
-        print("Usage: python babel_interpreter.py <input.bbl> <language|run|check>")
-        print("Optional flags: --strict (for check), --full-runtime-helpers")
-        print(f"Supported languages: {', '.join(RulesFactory.get_supported_languages())}")
-        return 1
+        print(_USAGE, file=sys.stderr)
+        return 2
 
-    input_file = args[0]
-    mode = args[1].lower()
-    flags = {arg.lower() for arg in args[2:]}
-    full_runtime_helpers = "--full-runtime-helpers" in flags
+    input_file, mode = args[0], args[1].lower()
+    if mode not in ("run", "check") and mode not in {t.value for t in TargetLang}:
+        print(f"Error: unknown mode `{args[1]}`.\n{_USAGE}", file=sys.stderr)
+        return 2
+
+    strict = False
+    full_runtime_helpers = False
+    output: Optional[str] = None
+    rest = args[2:]
+    i = 0
+    while i < len(rest):
+        flag = rest[i]
+        if flag == "--strict" and mode == "check" and not strict:
+            strict = True
+        elif flag == "--full-runtime-helpers" and mode not in ("run", "check") and not full_runtime_helpers:
+            full_runtime_helpers = True
+        elif flag in ("-o", "--output") and mode not in ("run", "check") and output is None:
+            if i + 1 >= len(rest):
+                print(f"Error: {flag} needs a path.\n{_USAGE}", file=sys.stderr)
+                return 2
+            output = rest[i + 1]
+            i += 1
+        elif flag.startswith("--output=") and mode not in ("run", "check") and output is None:
+            output = flag.split("=", 1)[1]
+            if not output:
+                print(f"Error: --output needs a path.\n{_USAGE}", file=sys.stderr)
+                return 2
+        else:
+            print(f"Error: unexpected argument `{flag}` for mode `{mode}`.\n{_USAGE}", file=sys.stderr)
+            return 2
+        i += 1
 
     try:
         code = Path(input_file).read_text(encoding="utf-8")
@@ -2964,7 +3167,6 @@ def main(argv: Optional[list[str]] = None) -> int:
             return 0
 
         if mode == "check":
-            strict = "--strict" in flags
             diagnostics = BabelInterpreter().check(code, strict=strict)
             if diagnostics:
                 for diagnostic in diagnostics:
@@ -2974,12 +3176,21 @@ def main(argv: Optional[list[str]] = None) -> int:
             return 0
 
         target_lang = TargetLang(mode)
-        output_file = output_path_for(target_lang)
-        interpreter = BabelInterpreter(target_lang, emit_all_helpers=full_runtime_helpers)
-        interpreter.compile(code, output_file)
-        print(f"Compiled to {output_file}")
-        return run_output_file_line_by_line(output_file, mode)
-    except (BabelError, ValueError, FileNotFoundError) as exc:
+        temp_dir: Optional[Path] = None
+        if output is not None:
+            output_file = output
+        else:
+            temp_dir = Path(tempfile.mkdtemp(prefix="babel-build-"))
+            output_file = str(temp_dir / output_path_for(target_lang))
+        try:
+            interpreter = BabelInterpreter(target_lang, emit_all_helpers=full_runtime_helpers)
+            interpreter.compile(code, output_file)
+            print(f"Compiled to {output_file}")
+            return run_output_file_line_by_line(output_file, mode)
+        finally:
+            if temp_dir is not None:
+                shutil.rmtree(temp_dir, ignore_errors=True)
+    except (BabelError, ValueError, OSError) as exc:
         print(f"Error: {exc}", file=sys.stderr)
         return 1
 

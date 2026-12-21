@@ -35,6 +35,10 @@ class Emitter:
     ext = "txt"
     reserved: set[str] = set()
     self_name = "self"
+    # C and C++ leave argument/operand evaluation order unspecified, so those
+    # targets sequence side-effecting subexpressions into temporaries in
+    # Babel (left-to-right) order. Other targets specify left-to-right.
+    sequencing = False
 
     def __init__(self, program: Any):
         try:
@@ -45,10 +49,59 @@ class Emitter:
         self.scope: FuncInfo = self.ty.main
         self.out: list[str] = []
         self.level = 0
+        self.prelude: list[str] = []   # temp declarations for the next statement line
 
     # -- output helpers -----------------------------------------------------
     def w(self, text: str = "") -> None:
+        if text and self.prelude:
+            pending, self.prelude = self.prelude, []
+            for line in pending:
+                self.out.append("    " * self.level + line)
         self.out.append(("    " * self.level + text) if text else "")
+
+    def declare_temp(self, t: Any) -> str:
+        """A fresh temporary, declared just before the current statement."""
+        name = self.tmp("s")
+        self.prelude.append(self.temp_decl(name, t))
+        return name
+
+    def temp_decl(self, name: str, t: Any) -> str:
+        return f"let {name};"  # JavaScript; typed targets override
+
+    @staticmethod
+    def has_call(node: Any) -> bool:
+        if isinstance(node, tuple):
+            if node and node[0] in ("call", "new"):
+                return True
+            return any(Emitter.has_call(c) for c in node[1:])
+        if isinstance(node, list):
+            return any(Emitter.has_call(c) for c in node)
+        return False
+
+    def sequenced(self, items: list, build) -> str:
+        """Evaluate `items` [(node, dst_type_or_None)] left to right, then build(codes).
+
+        On sequencing targets, if any item can have a side effect, every item
+        is first assigned to a temporary inside a comma expression, so the
+        order Babel promises is the order that happens.
+        """
+        codes = [self.val(node, dst) if dst is not None else self.expr(node) for node, dst in items]
+        return self.sequenced_codes(items, codes, build)
+
+    def sequenced_codes(self, items: list, codes: list, build) -> str:
+        if not self.sequencing or len(items) < 2 or not any(self.has_call(n) for n, _ in items):
+            return build(codes)
+        temps, assigns = [], []
+        for (node, dst), code in zip(items, codes):
+            t = dst if dst is not None else self.tt(node)
+            if t == VOID:
+                temps.append(code)
+                assigns.append(code)
+            else:
+                name = self.declare_temp(t)
+                temps.append(name)
+                assigns.append(f"{name} = {code}")
+        return "(" + ", ".join(assigns + [build(temps)]) + ")"
 
     def name(self, ident: str) -> str:
         return f"_babel_{ident}" if ident in self.reserved else ident
@@ -113,13 +166,14 @@ class Emitter:
             self.w("return;")
 
     def s_IfStmt(self, s: Any) -> None:
+        conds = [self.cond(br.condition) if br.condition else None for br in s.branches]
         for i, br in enumerate(s.branches):
             if i == 0:
-                self.w(f"if ({self.cond(br.condition or 'true')}) {{")
+                self.w(f"if ({conds[i] or 'true'}) {{")
             elif br.condition is None:
                 self.w("} else {")
             else:
-                self.w(f"}} else if ({self.cond(br.condition)}) {{")
+                self.w(f"}} else if ({conds[i]}) {{")
             self.level += 1
             self.block(br.body)
             self.level -= 1
@@ -203,7 +257,17 @@ class Emitter:
         return self.name(n[1])
 
     def x_un(self, n: tuple) -> str:
+        if n[1] == "-" and n[2][0] == "num" and n[2][1] == 2 ** 63:
+            return self.int64_min()
+        if n[1] == "-" and self.tt(n[2]) == INT:
+            return self.neg_int(self.expr(n[2]))
         return f"({n[1]}{self.expr(n[2])})"
+
+    def int64_min(self) -> str:
+        return "(-9223372036854775807 - 1)"
+
+    def neg_int(self, a: str) -> str:
+        return f"(-{a})"
 
     def x_not(self, n: tuple) -> str:
         return f"(!{self.expr(n[1])})"
@@ -215,25 +279,40 @@ class Emitter:
         return f"({self.expr(n[1])} || {self.expr(n[2])})"
 
     def x_cmp(self, n: tuple) -> str:
+        if len(n[2]) == 1:
+            op, right = n[2][0]
+            return self.compare(op, n[1], right)
+        # Chained comparison: each middle value is worked out once, and a
+        # later operand is only worked out if the earlier comparisons held.
+        # Temporaries are declared before the statement; the assignments sit
+        # inside the && chain so short-circuiting still applies.
+        operands = [n[1]] + [right for _, right in n[2]]
+        temps = [self.declare_temp(self.tt(o)) for o in operands]
         parts = []
-        left = n[1]
-        for op, right in n[2]:
-            parts.append(self.compare(op, left, right))
-            left = right
-        return parts[0] if len(parts) == 1 else "(" + " && ".join(parts) + ")"
+        left_code = f"({temps[0]} = {self.expr(operands[0])})"
+        for i, (op, right) in enumerate(n[2]):
+            right_code = f"({temps[i + 1]} = {self.expr(right)})"
+            parts.append(self.compare_codes(op, operands[i], left_code, right, right_code))
+            left_code = temps[i + 1]
+        return "(" + " && ".join(parts) + ")"
 
-    def compare(self, op: str, left: tuple, right: tuple) -> str:
+    def compare_codes(self, op: str, left: tuple, a: str, right: tuple, b: str) -> str:
         if op in ("in", "not in"):
             rt = self.tt(right)
-            if rt == STRING:
-                code = self.str_contains(self.expr(right), self.expr(left))
-            else:
-                code = self.contains(self.expr(right), rt, self.expr(left))
+            code = self.str_contains(b, a) if rt == STRING else self.contains(b, rt, a)
             return code if op == "in" else f"(!{code})"
         if op in ("==", "!=") and is_list(self.tt(left)):
-            code = self.list_eq(left, right)
+            code = self.list_eq_codes(left, a, b)
             return code if op == "==" else f"(!{code})"
-        return f"({self.expr(left)} {self.cmp_op(op)} {self.expr(right)})"
+        return f"({a} {self.cmp_op(op)} {b})"
+
+    def list_eq_codes(self, left: tuple, a: str, b: str) -> str:
+        return f"_babel_eq({a}, {b})"
+
+    def compare(self, op: str, left: tuple, right: tuple) -> str:
+        # The left operand is worked out before the right one, on every target.
+        return self.sequenced([(left, None), (right, None)],
+                              lambda c: self.compare_codes(op, left, c[0], right, c[1]))
 
     def cmp_op(self, op: str) -> str:
         return op
@@ -245,23 +324,35 @@ class Emitter:
         return f"{text}.includes({part})"
 
     def list_eq(self, left: tuple, right: tuple) -> str:
-        return f"_babel_eq({self.expr(left)}, {self.expr(right)})"
+        return self.sequenced([(left, None), (right, None)],
+                              lambda c: self.list_eq_codes(left, c[0], c[1]))
 
     def x_bin(self, n: tuple) -> str:
         op, l, r = n[1], n[2], n[3]
         lt, rt = self.tt(l), self.tt(r)
-        if op == "**" and self.tt(n) == FLOAT:
-            rt = FLOAT  # 2 ** -1 is 0.5, so this power is done in decimals
         if op == "+" and (lt == STRING or rt == STRING):
-            return self.concat([(self.expr(l), lt), (self.expr(r), rt)])
-        a, b = self.expr(l), self.expr(r)
-        if op == "/":
-            return self.div(a, lt, b, rt)
-        if op == "%":
-            return self.mod(a, lt, b, rt)
-        if op == "**":
-            return self.power(a, lt, b, rt)
-        return self.arith(op, a, lt, b, rt)
+            return self.sequenced([(l, None), (r, None)],
+                                  lambda c: self.concat([(c[0], lt), (c[1], rt)]))
+        if op == "+" and (is_list(lt) or is_list(rt)):
+            if not (is_list(lt) and is_list(rt)):
+                raise CodegenError("a list can only be added to another list (or joined to text)")
+            return self.sequenced([(l, None), (r, None)],
+                                  lambda c: self.list_concat(c[0], c[1], lt))
+        if op == "**" and self.tt(n) == FLOAT:
+            rt = FLOAT  # a runtime exponent can go negative: 2 ** -1 is 0.5
+        def build(c: list) -> str:
+            a, b = c
+            if op == "/":
+                return self.div(a, lt, b, rt)
+            if op == "%":
+                return self.mod(a, lt, b, rt)
+            if op == "**":
+                return self.power(a, lt, b, rt)
+            return self.arith(op, a, lt, b, rt)
+        return self.sequenced([(l, None), (r, None)], build)
+
+    def list_concat(self, a: str, b: str, lt: Any) -> str:
+        raise CodegenError("list concatenation is not supported on this target")
 
     def arith(self, op: str, a: str, lt: Any, b: str, rt: Any) -> str:
         return f"({a} {op} {b})"
@@ -293,15 +384,15 @@ class Emitter:
 
     def call_user(self, fname: str, args: list[tuple]) -> str:
         info = self.ty.funcs[fname]
-        parts = [self.val(a, p[1]) for a, p in zip(args, info.params)]
-        return f"{self.name(fname)}({', '.join(parts)})"
+        items = [(a, p[1]) for a, p in zip(args, info.params)]
+        return self.sequenced(items, lambda c: f"{self.name(fname)}({', '.join(c)})")
 
     def call_method(self, base: tuple, method: str, args: list[tuple]) -> str:
         bt = self.tt(base)
         cls = self.ty.classes[bt[1]]
         info = cls.methods[method]
-        parts = [self.val(a, p[1]) for a, p in zip(args, info.params)]
-        return f"{self.expr(base)}.{self.name(method)}({', '.join(parts)})"
+        items = [(base, None)] + [(a, p[1]) for a, p in zip(args, info.params)]
+        return self.sequenced(items, lambda c: f"{c[0]}.{self.name(method)}({', '.join(c[1:])})")
 
     def call_builtin(self, fname: str, args: list[tuple]) -> str:
         raise CodegenError(f"function `{fname}` is not available on this target")
@@ -356,6 +447,23 @@ class JsEmitter(Emitter):
     def ann(self, t: Any) -> str:
         return f": {self.tn(t)}" if self.typed else ""
 
+    def temp_decl(self, name: str, t: Any) -> str:
+        return f"let {name}{self.ann(t)} = {self.default(t)};"
+
+    def x_num(self, n: tuple) -> str:
+        if isinstance(n[1], int) and abs(n[1]) > 2 ** 53 - 1:
+            raise CodegenError(
+                f"whole number {n[1]} is too large for JavaScript/TypeScript, which are exact "
+                "only up to 9007199254740991 (2^53 - 1); refusing to print a rounded value"
+            )
+        return repr(n[1])
+
+    def int64_min(self) -> str:
+        raise CodegenError(
+            "whole number -9223372036854775808 is too large for JavaScript/TypeScript, which are "
+            "exact only up to 9007199254740991 (2^53 - 1) in magnitude"
+        )
+
     def default(self, t: Any) -> str:
         if t in (INT, FLOAT):
             return "0"
@@ -377,8 +485,10 @@ class JsEmitter(Emitter):
             self.w()
         self.scope = self.ty.main
         for name, t in self.ty.main.vars.items():
-            if not self.ty.main.owns_loop_var(name):
-                self.w(f"let {self.name(name)}{self.ann(t)} = {self.default(t)};")
+            # Loop variables are declared once here, like every other
+            # variable: the same name can head several loops, and it keeps
+            # its last value after the loop, as in the interpreter.
+            self.w(f"let {self.name(name)}{self.ann(t)} = {self.default(t)};")
         self.block(self.top_level())
         body = "\n".join(self.out).rstrip()
         head = ["'use strict';"] + (["export {};"] if self.typed else []) + [""]
@@ -433,19 +543,68 @@ class JsEmitter(Emitter):
                 "    list[k] = value;",
                 "}",
             ],
-            "_babel_mod": [f"function _babel_mod(a{n}, b{n}){n} {{ return ((a % b) + b) % b; }}"],
+            "_babel_int": [
+                f"function _babel_int(v{n}){n} {{",
+                "    if (!Number.isSafeInteger(v)) { throw new Error('whole number out of range: JavaScript/TypeScript are exact only up to 9007199254740991 (2^53 - 1)'); }",
+                "    return v;",
+                "}",
+            ],
+            "_babel_iadd": [f"function _babel_iadd(a{n}, b{n}){n} {{ return _babel_int(a + b); }}"],
+            "_babel_isub": [f"function _babel_isub(a{n}, b{n}){n} {{ return _babel_int(a - b); }}"],
+            "_babel_imul": [f"function _babel_imul(a{n}, b{n}){n} {{ return _babel_int(a * b); }}"],
+            "_babel_ineg": [f"function _babel_ineg(a{n}){n} {{ return _babel_int(-a); }}"],
+            "_babel_ipow": [
+                f"function _babel_ipow(a{n}, b{n}){n} {{",
+                "    if (a === 0) { return b === 0 ? 1 : 0; }",
+                "    if (a === 1) { return 1; }",
+                "    if (a === -1) { return b % 2 === 0 ? 1 : -1; }",
+                "    let r = 1;",
+                "    for (let i = 0; i < b; i++) { r = _babel_int(r * a); }",
+                "    return r;",
+                "}",
+            ],
+            "_babel_finite": [
+                f"function _babel_finite(v{n}){n} {{",
+                "    if (!Number.isFinite(v)) { throw new Error('number too large: decimal result is not finite'); }",
+                "    return v;",
+                "}",
+            ],
+            "_babel_fadd": [f"function _babel_fadd(a{n}, b{n}){n} {{ return _babel_finite(a + b); }}"],
+            "_babel_fsub": [f"function _babel_fsub(a{n}, b{n}){n} {{ return _babel_finite(a - b); }}"],
+            "_babel_fmul": [f"function _babel_fmul(a{n}, b{n}){n} {{ return _babel_finite(a * b); }}"],
+            "_babel_div": [
+                f"function _babel_div(a{n}, b{n}){n} {{",
+                "    if (b === 0) { throw new Error('cannot divide by zero'); }",
+                "    return _babel_finite(a / b);",
+                "}",
+            ],
+            "_babel_pow": [
+                f"function _babel_pow(a{n}, b{n}){n} {{",
+                "    if (a === 0 && b < 0) { throw new Error('cannot divide by zero (zero to a negative power)'); }",
+                "    const r = a ** b;",
+                "    if (Number.isNaN(r)) { throw new Error('that power has no real-number answer'); }",
+                "    if (Number.isInteger(r) && !Number.isSafeInteger(r)) { throw new Error('whole number out of range: JavaScript/TypeScript are exact only up to 9007199254740991 (2^53 - 1)'); }",
+                "    return _babel_finite(r);",
+                "}",
+            ],
+            "_babel_mod": [
+                f"function _babel_mod(a{n}, b{n}){n} {{",
+                "    if (b === 0) { throw new Error('cannot divide by zero (remainder by zero)'); }",
+                "    const r = a % b;",
+                "    return r !== 0 && ((r < 0) !== (b < 0)) ? r + b : r;",
+                "}",
+            ],
             "_babel_range": [
                 f"function _babel_range(start{n}, end{n}, step{n} = 1){nl} {{",
                 f"    const values{nl} = [];",
                 "    if (step === 0) { throw new Error('RANGE step cannot be 0'); }",
-                "    if (step > 0) { for (let v = start; v <= end; v += step) values.push(v); }",
-                "    else { for (let v = start; v >= end; v += step) values.push(v); }",
+                "    for (let v = start; step > 0 ? v <= end : v >= end; ) { values.push(v); if (step > 0 ? v > end - step : v < end - step) { break; } v += step; }",
                 "    return values;",
                 "}",
             ],
             "MEM_NEW": [f"function MEM_NEW(size{n}){nl} {{ return new Array(size).fill(0); }}"],
-            "MEM_GET": [f"function MEM_GET(buf{nl}, idx{n}){n} {{ return buf[idx]; }}"],
-            "MEM_SET": [f"function MEM_SET(buf{nl}, idx{n}, value{n}){n} {{ buf[idx] = value; return value; }}"],
+            "MEM_GET": [f"function MEM_GET(buf{nl}, idx{n}){n} {{ if (idx < 0 || idx >= buf.length) {{ throw new Error('MEM_GET position ' + idx + ' is out of range'); }} return buf[idx]; }}"],
+            "MEM_SET": [f"function MEM_SET(buf{nl}, idx{n}, value{n}){n} {{ if (idx < 0 || idx >= buf.length) {{ throw new Error('MEM_SET position ' + idx + ' is out of range'); }} buf[idx] = value; return value; }}"],
             "MEM_LEN": [f"function MEM_LEN(buf{nl}){n} {{ return buf.length; }}"],
         }
 
@@ -464,7 +623,7 @@ class JsEmitter(Emitter):
     def locals_of(self, info: FuncInfo) -> None:
         params = {p[0] for p in info.params}
         for name, t in info.vars.items():
-            if name in params or info.owns_loop_var(name) or name == "self":
+            if name in params or name == "self":
                 continue
             self.w(f"let {self.name(name)}{self.ann(t)} = {self.default(t)};")
 
@@ -515,14 +674,17 @@ class JsEmitter(Emitter):
         self.w(f"{self.place(s.target)} = {self.expr(tree(s.expr))};")
 
     def s_SetIndexStmt(self, s: Any) -> None:
-        index = tree(s.index)
-        if self.plain_index(index):
-            self.w(f"{self.place(s.name)}[{self.expr(index)}] = {self.expr(tree(s.expr))};")
-        else:
-            self.w(f"_babel_put({self.place(s.name)}, {self.expr(index)}, {self.expr(tree(s.expr))});")
+        self.w(f"_babel_put({self.place(s.name)}, {self.expr(tree(s.index))}, {self.expr(tree(s.expr))});")
 
     def s_AddStmt(self, s: Any) -> None:
-        self.w(f"{self.name(s.name)} += {self.expr(tree(s.expr))};")
+        node = tree(s.expr)
+        t = self.scope.vars.get(s.name)
+        if t == INT and self.tt(node) == INT:
+            self.w(f"{self.name(s.name)} = _babel_iadd({self.name(s.name)}, {self.expr(node)});")
+        elif t == FLOAT or self.tt(node) == FLOAT:
+            self.w(f"{self.name(s.name)} = _babel_fadd({self.name(s.name)}, {self.expr(node)});")
+        else:
+            self.w(f"{self.name(s.name)} += {self.expr(node)};")
 
     def s_AppendStmt(self, s: Any) -> None:
         self.w(f"{self.place(s.name)}.push({self.expr(tree(s.expr))});")
@@ -544,19 +706,27 @@ class JsEmitter(Emitter):
         parts = self.range_parts(it)
         if parts:
             start, end, step = parts
+            if abs(step) > 2 ** 53 - 1:
+                raise CodegenError("RANGE step is too large for JavaScript/TypeScript exact whole numbers")
+            # Bounds are worked out once, before the loop, exactly as the
+            # interpreter does; the counter is a separate temporary so the
+            # body assigning the loop variable cannot change the sequence.
+            lo, hi, counter, done = self.tmp("lo"), self.tmp("hi"), self.tmp("n"), self.tmp("done")
+            start_code, end_code = self.expr(start), self.expr(end)
+            self.w(f"let {lo} = {start_code};")
+            self.w(f"let {hi} = {end_code};")
             cmp = "<=" if step > 0 else ">="
-            inc = f"{var} += {step}" if step > 0 else f"{var} -= {-step}"
-            if self.scope.owns_loop_var(s.var):
-                self.w(f"for (let {var} = {self.expr(start)}; {var} {cmp} {self.expr(end)}; {inc}) {{")
-            else:
-                t = self.tmp("n")
-                inc = inc.replace(var, t, 1)
-                self.w(f"for (let {t} = {self.expr(start)}; {t} {cmp} {self.expr(end)}; {inc}) {{")
-                self.w(f"    {var} = {t};")
+            guard = f"{counter} > {hi} - {step}" if step > 0 else f"{counter} < {hi} - ({step})"
+            self.w(f"for (let {counter} = {lo}, {done} = false; !{done} && {counter} {cmp} {hi}; "
+                   f"{done} = {guard}, {counter} = {done} ? {counter} : {counter} + ({step})) {{")
+            self.level += 1
+            self.w(f"{var} = {counter};")
         else:
-            kw = "const " if self.scope.owns_loop_var(s.var) else ""
-            self.w(f"for ({kw}{var} of {self.expr(it)}) {{")
-        self.level += 1
+            # A snapshot: appending in the body does not extend the loop.
+            holder = self.tmp("it")
+            self.w(f"let {holder} = [...{self.expr(it)}];")
+            self.w(f"for ({var} of {holder}) {{")
+            self.level += 1
         self.block(s.body)
         self.level -= 1
         self.w("}")
@@ -578,14 +748,22 @@ class JsEmitter(Emitter):
         base = self.expr(n[1])
         if self.tt(n[1]) == STRING:
             base = f"Array.from({base})"
-        if self.plain_index(n[2]):
-            return f"{base}[{self.expr(n[2])}]"
+        # Every position is checked, literal ones included: no `undefined`.
         return f"_babel_at({base}, {self.expr(n[2])})"
 
-    @staticmethod
-    def plain_index(node: tuple) -> bool:
-        """A position written as a number (never negative: -1 parses as a minus sign)."""
-        return node[0] == "num"
+    def list_concat(self, a: str, b: str, lt: Any) -> str:
+        if self.typed:
+            # An empty literal is never[] to tsc; name the element type.
+            return f"({a} as {self.tn(lt)}).concat({b})"
+        return f"{a}.concat({b})"
+
+    def arith(self, op: str, a: str, lt: Any, b: str, rt: Any) -> str:
+        if lt == INT and rt == INT:
+            return {"+" : "_babel_iadd", "-": "_babel_isub", "*": "_babel_imul"}[op] + f"({a}, {b})"
+        return {"+" : "_babel_fadd", "-": "_babel_fsub", "*": "_babel_fmul"}[op] + f"({a}, {b})"
+
+    def neg_int(self, a: str) -> str:
+        return f"_babel_ineg({a})"
 
     def x_new(self, n: tuple) -> str:
         return f"new {n[1]}({', '.join(self.expr(a) for a in n[2])})"
@@ -605,13 +783,15 @@ class JsEmitter(Emitter):
         return "(" + " + ".join(code if t == STRING else self.show(code, t) for code, t in parts) + ")"
 
     def div(self, a: str, lt: Any, b: str, rt: Any) -> str:
-        return f"({a} / {b})"
+        return f"_babel_div({a}, {b})"
 
     def mod(self, a: str, lt: Any, b: str, rt: Any) -> str:
         return f"_babel_mod({a}, {b})"
 
     def power(self, a: str, lt: Any, b: str, rt: Any) -> str:
-        return f"({a} ** {b})"
+        if lt == INT and rt == INT:
+            return f"_babel_ipow({a}, {b})"
+        return f"_babel_pow({a}, {b})"
 
     def call_builtin(self, fname: str, args: list[tuple]) -> str:
         a = [self.expr(x) for x in args]
@@ -626,6 +806,8 @@ class JsEmitter(Emitter):
         if fname == "len":
             return f"{a[0]}.length"
         if fname == "abs":
+            if self.tt(args[0]) == INT:
+                return f"_babel_int(Math.abs({a[0]}))"
             return f"Math.abs({a[0]})"
         if fname in ("min", "max"):
             return f"Math.{fname}({', '.join(a)})"

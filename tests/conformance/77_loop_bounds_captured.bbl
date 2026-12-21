@@ -1,0 +1,13 @@
+COMMENT Loop bounds are worked out once, before the first iteration
+xs = [1, 2, 3]
+for i in 0 to LENGTH OF xs - 1
+    append 99 to xs
+    print xs[i]
+print LENGTH OF xs
+calls = [0]
+function bound()
+    calls[0] = calls[0] + 1
+    return 2
+for j in 0 to bound()
+    print j
+print calls[0]

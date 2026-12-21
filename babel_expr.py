@@ -34,6 +34,7 @@ Rules worth knowing:
 from __future__ import annotations
 
 import ast
+import math
 import re
 from typing import Any, Callable, Optional
 
@@ -379,26 +380,73 @@ def show(value: Any) -> str:
     return str(value)
 
 
-def _add(left: Any, right: Any) -> Any:
-    if isinstance(left, str) or isinstance(right, str):
-        return show(left) + show(right)
-    return left + right
+INT64_MIN = -(2 ** 63)
+INT64_MAX = 2 ** 63 - 1
 
 
 def check_int(value: Any) -> Any:
-    """Whole numbers are 64-bit everywhere, so going past that is an error, not a silent wrap."""
-    if type(value) is int and not -(2 ** 63) <= value < 2 ** 63:
-        raise ExprError("number too large: whole numbers must fit in 64 bits")
+    """Whole numbers are signed 64-bit: overflow is an error, never a silent wrap."""
+    if type(value) is int and not INT64_MIN <= value <= INT64_MAX:
+        raise ExprError("whole number overflow: whole numbers must fit in signed 64 bits")
     return value
 
 
+def check_number(value: Any) -> Any:
+    """The shared error contract for arithmetic results (see docs/BLUE_PAPER.md).
+
+    Whole numbers stay inside signed 64 bits; decimal results must be finite
+    (no infinity, no NaN) so every target can agree on the answer.
+    """
+    if type(value) is int:
+        return check_int(value)
+    if type(value) is float and not math.isfinite(value):
+        raise ExprError("number too large: decimal result is not finite")
+    if isinstance(value, complex):
+        raise ExprError("that power has no real-number answer")
+    return value
+
+
+def _add(left: Any, right: Any) -> Any:
+    if isinstance(left, str) or isinstance(right, str):
+        return show(left) + show(right)
+    if isinstance(left, list) and isinstance(right, list):
+        return left + right  # a new list; the operands are not changed
+    if isinstance(left, list) or isinstance(right, list):
+        raise ExprError("a list can only be added to another list (or joined to text)")
+    return check_number(left + right)
+
+
+def _div(left: Any, right: Any) -> Any:
+    if right == 0:
+        raise ExprError("cannot divide by zero")
+    return check_number(left / right)
+
+
+def _mod(left: Any, right: Any) -> Any:
+    if right == 0:
+        raise ExprError("cannot divide by zero (remainder by zero)")
+    return check_number(left % right)
+
+
+def _pow(left: Any, right: Any) -> Any:
+    if left == 0 and isinstance(right, (int, float)) and right < 0:
+        raise ExprError("cannot divide by zero (zero to a negative power)")
+    try:
+        result = left ** right
+    except OverflowError:
+        raise ExprError("number too large: power result is not finite") from None
+    except ZeroDivisionError:
+        raise ExprError("cannot divide by zero (zero to a negative power)") from None
+    return check_number(result)
+
+
 _BIN: dict[str, Callable[[Any, Any], Any]] = {
-    "+": lambda a, b: check_int(_add(a, b)),
-    "-": lambda a, b: check_int(a - b),
-    "*": lambda a, b: check_int(a * b),
-    "/": lambda a, b: a / b,
-    "%": lambda a, b: a % b,
-    "**": lambda a, b: check_int(a ** b),
+    "+": _add,
+    "-": lambda a, b: check_number(a - b),
+    "*": lambda a, b: check_number(a * b),
+    "/": _div,
+    "%": _mod,
+    "**": _pow,
 }
 
 _CMP: dict[str, Callable[[Any, Any], bool]] = {
@@ -428,18 +476,27 @@ class Context:
     def is_pointer(self, value: Any) -> bool:
         return False
 
+    def check_attr(self, name: str) -> None:
+        """Host hook: refuse attribute names (the IDE blocks format-string escapes)."""
+
 
 def evaluate(node: tuple, ctx: Context) -> Any:
     kind = node[0]
-    if kind in ("num", "str", "bool"):
+    if kind == "num":
+        return check_number(node[1])
+    if kind in ("str", "bool"):
         return node[1]
     if kind == "name":
         return ctx.resolve(node[1])
     if kind == "bin":
         return _BIN[node[1]](evaluate(node[2], ctx), evaluate(node[3], ctx))
     if kind == "un":
+        # -9223372036854775808 is a valid whole number even though the bare
+        # literal 9223372036854775808 is one past the top of the range.
+        if node[1] == "-" and node[2][0] == "num" and node[2][1] == 2 ** 63:
+            return INT64_MIN
         value = evaluate(node[2], ctx)
-        return -value if node[1] == "-" else +value
+        return check_number(-value if node[1] == "-" else +value)
     if kind == "and":
         left = evaluate(node[1], ctx)
         return evaluate(node[2], ctx) if left else left
@@ -465,12 +522,20 @@ def evaluate(node: tuple, ctx: Context) -> Any:
         base = evaluate(node[1], ctx)
         if node[2].startswith("_"):
             raise ExprError(f"`{node[2]}` is private and cannot be used")
+        ctx.check_attr(node[2])
         try:
             return getattr(base, node[2])
         except AttributeError:
             raise ExprError(f"`{describe(node[1])}` has no `{node[2]}`") from None
     if kind == "index":
-        return evaluate(node[1], ctx)[evaluate(node[2], ctx)]
+        base = evaluate(node[1], ctx)
+        index = evaluate(node[2], ctx)
+        if isinstance(base, (list, str, tuple)) and type(index) is not int:
+            raise ExprError("a list position must be a whole number")
+        try:
+            return base[index]
+        except IndexError:
+            raise ExprError(f"position {index} is out of range") from None
     if kind == "slice":
         lo = evaluate(node[2], ctx) if node[2] is not None else None
         hi = evaluate(node[3], ctx) if node[3] is not None else None
@@ -489,6 +554,9 @@ def evaluate(node: tuple, ctx: Context) -> Any:
         step = evaluate(node[3], ctx) if node[3] is not None else 1
         if step == 0:
             raise ExprError("RANGE step cannot be 0")
+        for bound in (start, end, step):
+            if type(bound) is not int:
+                raise ExprError("RANGE bounds must be whole numbers")
         return range(start, end + (1 if step > 0 else -1), step)  # both ends included
     if kind == "addr":
         return ctx.pointer(node[1])

@@ -207,6 +207,8 @@ class Typer:
                         p[1] = new
 
     def lookup(self, scope: FuncInfo, name: str) -> Type:
+        if name in ("this", "self") and scope.cls:
+            return ("obj", scope.cls)
         if name in scope.vars:
             return scope.vars[name]
         if name in self.main.vars and not scope.is_main:
@@ -318,11 +320,16 @@ class Typer:
             a, b = self.type_of(node[2], scope), self.type_of(node[3], scope)
             if op == "+" and (a == STRING or b == STRING):
                 return STRING
+            if op == "+" and isinstance(a, tuple) and isinstance(b, tuple) and a[0] == b[0] == "list":
+                return ("list", merge(a[1], b[1]))
             if op == "/":
                 return FLOAT
             if op == "**":
-                negative = node[3][0] == "un" and node[3][1] == "-"
-                return FLOAT if FLOAT in (a, b) or negative else INT
+                # A runtime exponent can turn negative, and then the answer is
+                # a decimal (2 ** -1 is 0.5). Only a written non-negative
+                # whole-number exponent keeps the result a whole number.
+                literal = node[3][0] == "num" and isinstance(node[3][1], int)
+                return INT if a == INT and literal else FLOAT
             if a is None or b is None:
                 return a or b
             return FLOAT if FLOAT in (a, b) else INT
@@ -430,7 +437,49 @@ class Typer:
         raise TypeProblem("this call cannot be compiled")
 
     # -- wrap up ------------------------------------------------------------
+    def _validate_list_adds(self) -> None:
+        """`list + list` concatenates; `list + anything else` must fail loudly
+        at compile time instead of generating code that prints nonsense."""
+        def check_expr(node: tuple, scope: FuncInfo) -> None:
+            if node[0] == "bin" and node[1] == "+":
+                a, b = self.type_of(node[2], scope), self.type_of(node[3], scope)
+                a_list = isinstance(a, tuple) and a[0] == "list"
+                b_list = isinstance(b, tuple) and b[0] == "list"
+                if (a_list or b_list) and not (a_list and b_list) and STRING not in (a, b):
+                    raise TypeProblem(
+                        "a list can only be added to another list (or joined to text); "
+                        "give both sides a list type so the target can tell"
+                    )
+            for child in node[1:]:
+                if isinstance(child, tuple) and child and isinstance(child[0], str):
+                    check_expr(child, scope)
+                elif isinstance(child, list):
+                    for item in child:
+                        if isinstance(item, tuple):
+                            check_expr(item, scope)
+
+        def check_block(body: list[Any], scope: FuncInfo) -> None:
+            for stmt in body:
+                for attr in ("expr", "condition", "iterable", "index"):
+                    text = getattr(stmt, attr, None)
+                    if isinstance(text, str) and text:
+                        check_expr(tree(text), scope)
+                for arg in getattr(stmt, "args", None) or []:
+                    check_expr(tree(arg), scope)
+                for branch in getattr(stmt, "branches", None) or []:
+                    if branch.condition:
+                        check_expr(tree(branch.condition), scope)
+                    check_block(branch.body, scope)
+                if isinstance(getattr(stmt, "body", None), list):
+                    check_block(stmt.body, scope)
+
+        main_body = [s for s in self.program.body if type(s).__name__ not in ("FunctionDef", "ClassDef")]
+        check_block(main_body, self.main)
+        for f in self._all_funcs():
+            check_block(f.node.body, f)
+
     def _finish(self) -> None:
+        self._validate_list_adds()
         for f in list(self._all_funcs()) + [self.main]:
             for p in f.params:
                 if p[1] is not None:

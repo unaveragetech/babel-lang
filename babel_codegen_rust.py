@@ -52,15 +52,76 @@ _HELPERS: dict[str, list[str]] = {
         "    s.chars().nth(k as usize).expect(\"text position out of range\").to_string()",
         "}",
     ],
-    "_babel_mod": ["fn _babel_mod(a: i64, b: i64) -> i64 { ((a % b) + b) % b }"],
-    "_babel_fmod": ["fn _babel_fmod(a: f64, b: f64) -> f64 { a - b * (a / b).floor() }"],
+    "_babel_add_i": ["fn _babel_add_i(a: i64, b: i64) -> i64 { a.checked_add(b).expect(\"whole number overflow: whole numbers must fit in signed 64 bits\") }"],
+    "_babel_sub_i": ["fn _babel_sub_i(a: i64, b: i64) -> i64 { a.checked_sub(b).expect(\"whole number overflow: whole numbers must fit in signed 64 bits\") }"],
+    "_babel_mul_i": ["fn _babel_mul_i(a: i64, b: i64) -> i64 { a.checked_mul(b).expect(\"whole number overflow: whole numbers must fit in signed 64 bits\") }"],
+    "_babel_neg_i": ["fn _babel_neg_i(a: i64) -> i64 { a.checked_neg().expect(\"whole number overflow: whole numbers must fit in signed 64 bits\") }"],
+    "_babel_abs_i": ["fn _babel_abs_i(a: i64) -> i64 { a.checked_abs().expect(\"whole number overflow: whole numbers must fit in signed 64 bits\") }"],
+    "_babel_pow_i": [
+        "fn _babel_pow_i(a: i64, b: i64) -> i64 {",
+        "    if a == 0 { return if b == 0 { 1 } else { 0 }; }",
+        "    if a == 1 { return 1; }",
+        "    if a == -1 { return if b % 2 == 0 { 1 } else { -1 }; }",
+        "    let mut r: i64 = 1;",
+        "    for _ in 0..b { r = _babel_mul_i(r, a); }",
+        "    r",
+        "}",
+    ],
+    "_babel_finite": [
+        "fn _babel_finite(v: f64) -> f64 {",
+        "    if !v.is_finite() { panic!(\"number too large: decimal result is not finite\"); }",
+        "    v",
+        "}",
+    ],
+    "_babel_add_f": ["fn _babel_add_f(a: f64, b: f64) -> f64 { _babel_finite(a + b) }"],
+    "_babel_sub_f": ["fn _babel_sub_f(a: f64, b: f64) -> f64 { _babel_finite(a - b) }"],
+    "_babel_mul_f": ["fn _babel_mul_f(a: f64, b: f64) -> f64 { _babel_finite(a * b) }"],
+    "_babel_div": [
+        "fn _babel_div(a: f64, b: f64) -> f64 {",
+        "    if b == 0.0 { panic!(\"cannot divide by zero\"); }",
+        "    _babel_finite(a / b)",
+        "}",
+    ],
+    "_babel_pow": [
+        "fn _babel_pow(a: f64, b: f64) -> f64 {",
+        "    if a == 0.0 && b < 0.0 { panic!(\"cannot divide by zero (zero to a negative power)\"); }",
+        "    let r = a.powf(b);",
+        "    if r.is_nan() { panic!(\"that power has no real-number answer\"); }",
+        "    _babel_finite(r)",
+        "}",
+    ],
+    "_babel_mod": [
+        "fn _babel_mod(a: i64, b: i64) -> i64 {",
+        "    if b == 0 { panic!(\"cannot divide by zero (remainder by zero)\"); }",
+        "    if b == -1 { return 0; }",
+        "    ((a % b) + b) % b",
+        "}",
+    ],
+    "_babel_fmod": [
+        "fn _babel_fmod(a: f64, b: f64) -> f64 {",
+        "    if b == 0.0 { panic!(\"cannot divide by zero (remainder by zero)\"); }",
+        "    let r = a % b;",
+        "    if r != 0.0 && ((r < 0.0) != (b < 0.0)) { r + b } else { r }",
+        "}",
+    ],
+    "_babel_to_int": [
+        "fn _babel_to_int(v: f64) -> i64 {",
+        "    if v != v.floor() || v < -9223372036854775808.0 || v >= 9223372036854775808.0 {",
+        "        panic!(\"whole number overflow: whole numbers must fit in signed 64 bits\");",
+        "    }",
+        "    v as i64",
+        "}",
+    ],
     "_babel_range": [
         "fn _babel_range(start: i64, end: i64, step: i64) -> Rc<RefCell<Vec<i64>>> {",
         "    let mut values = Vec::new();",
         '    if step == 0 { panic!("RANGE step cannot be 0"); }',
         "    let mut v = start;",
-        "    if step > 0 { while v <= end { values.push(v); v += step; } }",
-        "    else { while v >= end { values.push(v); v += step; } }",
+        "    while if step > 0 { v <= end } else { v >= end } {",
+        "        values.push(v);",
+        "        if (end as i128 - v as i128).abs() < (step as i128).abs() { break; }",
+        "        v += step;",
+        "    }",
         "    Rc::new(RefCell::new(values))",
         "}",
     ],
@@ -138,8 +199,7 @@ class RustEmitter(Emitter):
         self.w("fn main() {")
         self.level += 1
         for name, t in self.ty.main.vars.items():
-            if not self.ty.main.owns_loop_var(name):
-                self.w(f"let mut {self.name(name)}: {self.tn(t)} = {self.default(t)};")
+            self.w(f"let mut {self.name(name)}: {self.tn(t)} = {self.default(t)};")
         self.block(self.top_level())
         self.level -= 1
         self.w("}")
@@ -161,7 +221,7 @@ class RustEmitter(Emitter):
     def locals_of(self, info: FuncInfo) -> None:
         params = {p[0] for p in info.params}
         for name, t in info.vars.items():
-            if name in params or info.owns_loop_var(name) or name == "self":
+            if name in params or name == "self":
                 continue
             self.w(f"let mut {self.name(name)}: {self.tn(t)} = {self.default(t)};")
 
@@ -258,7 +318,35 @@ class RustEmitter(Emitter):
     def coerce(self, code: str, src: Any, dst: Any) -> str:
         if dst == FLOAT and src == INT:
             return f"(({code}) as f64)"
+        if dst == INT and src == FLOAT:
+            return f"_babel_to_int({code})"
         return code
+
+    def x_cmp(self, n: tuple) -> str:
+        if len(n[2]) == 1:
+            op, right = n[2][0]
+            return self.compare(op, n[1], right)
+        operands = [n[1]] + [right for _, right in n[2]]
+        temps = [self.tmp("s") for _ in operands]
+        expr = self.compare_codes(n[2][-1][0], operands[-2], temps[-2], operands[-1], temps[-1])
+        for i in range(len(n[2]) - 2, -1, -1):
+            expr = f"({self.compare_codes(n[2][i][0], operands[i], temps[i], operands[i + 1], temps[i + 1])} && {{ let {temps[i + 2]} = {self.expr(operands[i + 2])}; {expr} }})"
+        return f"{{ let {temps[0]} = {self.expr(operands[0])}; let {temps[1]} = {self.expr(operands[1])}; {expr} }}"
+
+    def compare_codes(self, op: str, left: tuple, a: str, right: tuple, b: str) -> str:
+        if op in ("in", "not in"):
+            rt = self.tt(right)
+            code = self.str_contains(b, a) if rt == STRING else self.contains(b, rt, a)
+            return code if op == "in" else f"(!{code})"
+        if op in ("==", "!=") and is_list(self.tt(left)):
+            code = f"({a} == {b})"
+            return code if op == "==" else f"(!{code})"
+        lt = self.tt(left)
+        if is_obj(lt) and op in ("==", "!="):
+            same = f"Rc::ptr_eq(&{a}, &{b})"
+            return same if op == "==" else f"(!{same})"
+        a2, b2 = self.num_pair(a, lt, b, self.tt(right))
+        return f"({a2} {op} {b2})"
 
     # -- statements ----------------------------------------------------------------
     def s_ReturnStmt(self, s: Any) -> None:
@@ -285,28 +373,33 @@ class RustEmitter(Emitter):
         if self.is_self(target[1]):
             self.w(f"{{ let {v} = {value}; {self.self_name}.{self.name(target[2])} = {v}; }}")
         else:
-            self.w(f"{{ let {v} = {value}; {self.rc(target[1])}.borrow_mut().{self.name(target[2])} = {v}; }}")
+            holder = self.tmp("base")
+            self.w(f"{{ let {holder} = {self.rc(target[1])}.clone(); let {v} = {value}; {holder}.borrow_mut().{self.name(target[2])} = {v}; }}")
 
     def s_SetIndexStmt(self, s: Any) -> None:
         base = tree(s.name)
         value = tree(s.expr)
         bt = self.tt(base)
         elem = bt[1] if is_list(bt) else INT
-        i, v = self.tmp("i"), self.tmp("v")
-        self.w(f"{{ let {i} = {self.expr(tree(s.index))}; let {v} = {self.val(value, elem)}; *{self.rc(base)}.borrow_mut().bat_mut({i}) = {v}; }}")
+        i, v, holder = self.tmp("i"), self.tmp("v"), self.tmp("base")
+        self.w(f"{{ let {holder} = {self.rc(base)}.clone(); let {i} = {self.expr(tree(s.index))}; let {v} = {self.val(value, elem)}; *{holder}.borrow_mut().bat_mut({i}) = {v}; }}")
 
     def s_AddStmt(self, s: Any) -> None:
         node = tree(s.expr)
         t = self.scope.vars.get(s.name) or self.ty.main.vars.get(s.name)
-        self.w(f"{self.name(s.name)} += {self.val(node, t)};")
+        if t in (INT, FLOAT) and self.tt(node) in (INT, FLOAT):
+            code = self.arith("+", self.name(s.name), t, self.expr(node), self.tt(node))
+            self.w(f"{self.name(s.name)} = {code};")
+        else:
+            self.w(f"{self.name(s.name)} += {self.val(node, t)};")
 
     def s_AppendStmt(self, s: Any) -> None:
         value = tree(s.expr)
         target = tree(s.name)
         bt = self.tt(target)
         elem = bt[1] if is_list(bt) else INT
-        v = self.tmp("v")
-        self.w(f"{{ let {v} = {self.val(value, elem)}; {self.rc(target)}.borrow_mut().push({v}); }}")
+        v, holder = self.tmp("v"), self.tmp("base")
+        self.w(f"{{ let {holder} = {self.rc(target)}.clone(); let {v} = {self.val(value, elem)}; {holder}.borrow_mut().push({v}); }}")
 
     def s_PrintStmt(self, s: Any) -> None:
         node = tree(s.expr)
@@ -318,9 +411,8 @@ class RustEmitter(Emitter):
     def s_ForStmt(self, s: Any) -> None:
         it = tree(s.iterable)
         var = self.name(s.var)
-        own = self.scope.owns_loop_var(s.var)
         parts = self.range_parts(it)
-        loop_name = var if own else self.tmp("x")
+        loop_name = self.tmp("x")
         if parts:
             start, end, step = parts
             lo, hi = self.expr(start), self.expr(end)
@@ -343,15 +435,28 @@ class RustEmitter(Emitter):
             self.w(f"let {holder} = {self.rc(it)}.borrow().clone();")
             self.w(f"for {loop_name} in {holder} {{")
         self.level += 1
-        if not own:
-            self.w(f"{var} = {loop_name};")
+        self.w(f"{var} = {loop_name};")
         self.block(s.body)
         self.level -= 1
         self.w("}")
 
     # -- expressions -----------------------------------------------------------------
     def x_num(self, n: tuple) -> str:
+        if isinstance(n[1], int) and abs(n[1]) > 2 ** 63 - 1:
+            raise CodegenError(f"whole number {n[1]} does not fit in signed 64 bits")
         return repr(n[1])
+
+    def int64_min(self) -> str:
+        return "i64::MIN"
+
+    def neg_int(self, a: str) -> str:
+        return f"_babel_neg_i({a})"
+
+    def list_concat(self, a: str, b: str, lt: Any) -> str:
+        left, right, out = self.tmp("a"), self.tmp("b"), self.tmp("v")
+        return ("{ let " + left + " = " + a + "; let " + right + " = " + b +
+                "; let mut " + out + " = " + left + ".borrow().clone(); " +
+                out + ".extend(" + right + ".borrow().iter().cloned()); Rc::new(RefCell::new(" + out + ")) }")
 
     def str_lit(self, value: str) -> str:
         return f"String::from({super().str_lit(value)})"
@@ -387,11 +492,13 @@ class RustEmitter(Emitter):
         return a, b
 
     def arith(self, op: str, a: str, lt: Any, b: str, rt: Any) -> str:
+        if lt == INT and rt == INT:
+            return {"+" : "_babel_add_i", "-": "_babel_sub_i", "*": "_babel_mul_i"}[op] + f"({a}, {b})"
         a, b = self.num_pair(a, lt, b, rt)
-        return f"({a} {op} {b})"
+        return {"+" : "_babel_add_f", "-": "_babel_sub_f", "*": "_babel_mul_f"}[op] + f"({a}, {b})"
 
     def div(self, a: str, lt: Any, b: str, rt: Any) -> str:
-        return f"((({a}) as f64) / (({b}) as f64))"
+        return f"_babel_div((({a}) as f64), (({b}) as f64))"
 
     def mod(self, a: str, lt: Any, b: str, rt: Any) -> str:
         if lt == INT and rt == INT:
@@ -400,23 +507,18 @@ class RustEmitter(Emitter):
 
     def power(self, a: str, lt: Any, b: str, rt: Any) -> str:
         if lt == INT and rt == INT:
-            return f"((({a}) as i64).pow(({b}) as u32))"
-        return f"((({a}) as f64).powf(({b}) as f64))"
+            return f"_babel_pow_i({a}, {b})"
+        return f"_babel_pow((({a}) as f64), (({b}) as f64))"
 
     def concat(self, parts: list) -> str:
         pieces = [code if t == STRING else self.show(code, t) for code, t in parts]
         return 'format!("' + "{}" * len(pieces) + '", ' + ", ".join(pieces) + ")"
 
     def compare(self, op: str, left: tuple, right: tuple) -> str:
-        if op in ("in", "not in"):
-            return super().compare(op, left, right)
         lt = self.tt(left)
-        if is_obj(lt) and op in ("==", "!="):
-            same = f"Rc::ptr_eq(&{self.rc(left)}, &{self.rc(right)})"
-            return same if op == "==" else f"(!{same})"
-        a, b = self.expr(left), self.expr(right)
-        a, b = self.num_pair(a, lt, b, self.tt(right))
-        return f"({a} {op} {b})"
+        a = self.rc(left) if is_obj(lt) and op in ("==", "!=") else self.expr(left)
+        b = self.rc(right) if is_obj(lt) and op in ("==", "!=") else self.expr(right)
+        return self.compare_codes(op, left, a, right, b)
 
     def contains(self, seq: str, seq_type: Any, item: str) -> str:
         return f"{seq}.borrow().contains(&{item})"
@@ -424,8 +526,8 @@ class RustEmitter(Emitter):
     def str_contains(self, text: str, part: str) -> str:
         return f"{text}.contains({part}.as_str())"
 
-    def list_eq(self, left: tuple, right: tuple) -> str:
-        return f"({self.expr(left)} == {self.expr(right)})"
+    def list_eq_codes(self, left: tuple, a: str, b: str) -> str:
+        return f"({a} == {b})"
 
     def lend(self, codes: list[str], build) -> str:
         """Evaluate arguments into temporaries first, so a borrow of `db[i]` has ended
@@ -445,15 +547,16 @@ class RustEmitter(Emitter):
         bt = self.tt(base)
         info = self.ty.classes[bt[1]].methods[method]
         codes = [self.val(a, p[1]) for a, p in zip(args, info.params)]
+        if self.is_self(base):
+            return self.lend(codes, lambda c: f"{self.self_name}.{self.name(method)}({', '.join(c + self.hidden_args(info))})")
+        # Receiver first, then arguments in order, each into a temporary so
+        # no RefCell borrow is held while the next piece is worked out.
         recv_name = self.tmp("r")
-
-        def build(c: list[str]) -> str:
-            call_args = ", ".join(c + self.hidden_args(info))
-            if self.is_self(base):
-                return f"{self.self_name}.{self.name(method)}({call_args})"
-            return f"{{ let {recv_name} = {self.rc(base)}.clone(); let mut {recv_name}_g = {recv_name}.borrow_mut(); {recv_name}_g.{self.name(method)}({call_args}) }}"
-
-        return self.lend(codes, build)
+        names = [self.tmp("a") for _ in codes]
+        lets = " ".join(f"let {n} = {c};" for n, c in zip(names, codes))
+        call_args = ", ".join(names + self.hidden_args(info))
+        return (f"{{ let {recv_name} = {self.rc(base)}.clone(); {lets} "
+                f"let mut {recv_name}_g = {recv_name}.borrow_mut(); {recv_name}_g.{self.name(method)}({call_args}) }}")
 
     def call_builtin(self, fname: str, args: list[tuple]) -> str:
         a = [self.expr(x) for x in args]
@@ -468,6 +571,8 @@ class RustEmitter(Emitter):
         t = self.tt(args[0])
         cast = "f64" if t == FLOAT else "i64"
         if fname == "abs":
+            if t == INT:
+                return f"_babel_abs_i({a[0]})"
             return f"(({a[0]}) as {cast}).abs()"
         if fname in ("min", "max"):
             return f"(({a[0]}) as {cast}).{fname}(({a[1]}) as {cast})"
