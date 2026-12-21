@@ -1,19 +1,19 @@
 # Babel Language Support Matrix
 
 What each target supports, as measured by the conformance suite
-(`tests/conformance/`, 81 programs; see [CONFORMANCE_GAPS.md](CONFORMANCE_GAPS.md)
+(`tests/conformance/`, 84 programs; see [CONFORMANCE_GAPS.md](CONFORMANCE_GAPS.md)
 for the per-case matrix). Every case must print exactly what the reference
 interpreter prints.
 
 | Target | Conformance | Notes |
 |---|---|---|
-| Python | 81 / 81 | Also the only target with `IMPORT`, pointers, slices and dictionaries |
-| JavaScript | 78 / 78 | 3 Python-only cases skipped |
-| TypeScript | 78 / 78 | Compiled with `tsc --strict` in CI |
-| Java | 78 / 78 | |
-| Rust | 78 / 78 | |
-| C | 78 / 78 | Also run under ASan/UBSan/LeakSanitizer in CI |
-| C++ | 78 / 78 | Also run under ASan/UBSan/LeakSanitizer in CI |
+| Python | 84 / 84 | Also the only target with `IMPORT`, pointers, slices and dictionaries |
+| JavaScript | 81 / 81 | 3 Python-only cases skipped |
+| TypeScript | 81 / 81 | Compiled with `tsc --strict` in CI |
+| Java | 81 / 81 | |
+| Rust | 81 / 81 | |
+| C | 81 / 81 | Also run under ASan/UBSan/LeakSanitizer in CI |
+| C++ | 81 / 81 | Also run under ASan/UBSan/LeakSanitizer in CI |
 
 ## Supported on every target
 
@@ -21,9 +21,16 @@ interpreter prints.
   JavaScript/TypeScript exact to ±(2^53 − 1) and loudly refusing beyond it)
 - One error contract: overflow, division/remainder by zero (decimals included)
   and out-of-bounds indexing stop the program on every target
-- List concatenation (`[1, 2] + [3]`), runtime negative exponents (`2 ** n`
-  with `n = -1` is `0.5`), left-to-right argument evaluation, loop bounds
-  captured once and for-each over a snapshot
+- List concatenation (`[1, 2] + [3]`), exact runtime powers (`3 ** n` with
+  `n = 34` is exact; `2 ** n` with `n = -1` is `0.5`; `2 ** 63` overflows
+  loudly), left-to-right argument evaluation, loop bounds captured once
+  and for-each over a snapshot
+- Enforced annotations: `x: int` rejects `1.5` and `1.0` at assignment,
+  call, return and append on every target (whole numbers widen to `float`
+  and to the whole-or-decimal `number` type, nothing else converts)
+- Whole-number positions: fractional or integral-decimal list/text
+  positions, range bounds/steps and MEM sizes/positions/values are errors
+  everywhere, never truncation or `undefined`
 - Text: joining with `+`, comparison, character indexing (Unicode, negative positions from the end)
 - Lists: literals, nested lists, lists of objects, shared-reference mutation through parameters, value equality
 - `if` / `else if` / `else`, `while`, counted `for`, `for each`, `break` / `continue`
@@ -34,8 +41,9 @@ interpreter prints.
   (a Babel variable called `printf` or `class` still compiles everywhere)
 
 Types are inferred from the whole program (`babel_typer.py`); annotations
-(`score: int`) are optional and help when inference cannot tell, e.g. a list
-that starts empty and is never filled in the same program.
+(`score: int`) are optional, help when inference cannot tell, and are
+enforced where written (see above). `number` is the whole-or-decimal type
+of `int ** int`; it can also be written as an annotation.
 
 ## Interpreter / Python target only
 
@@ -55,8 +63,9 @@ not print a wrong value. Remaining honest limits:
 
 - JavaScript/TypeScript whole numbers stop at ±(2^53 − 1) with a loud error
   rather than full 64-bit range (no BigInt yet).
-- Generated C frees through an exit-time arena (LeakSanitizer-clean in CI),
-  which is not a garbage collector for long-running programs.
+- Generated C frees through an exit-time arena with O(1) intrusive-header
+  tracking (LeakSanitizer-clean in CI), which is not a garbage collector
+  for long-running programs; grown list buffers are retained until exit.
 - Very large decimal values may print in different formats per target; the
   value is finite and equal, the spelling may differ.
 

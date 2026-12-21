@@ -5,10 +5,10 @@
 <p align="center">
   <a href="https://github.com/unaveragetech/babel-lang/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/unaveragetech/babel-lang/actions/workflows/ci.yml/badge.svg"></a>
   <a href="LICENSE"><img alt="License: SDUC 1.1" src="https://img.shields.io/badge/license-SDUC%201.1-6d28d9"></a>
-  <img alt="Version 0.2.0" src="https://img.shields.io/badge/version-0.2.0-7c3aed">
+  <img alt="Version 0.3.0" src="https://img.shields.io/badge/version-0.3.0-7c3aed">
   <img alt="Python 3.11+" src="https://img.shields.io/badge/runs%20on-Python%203.11%2B-3776ab?logo=python&logoColor=white">
   <img alt="7 targets" src="https://img.shields.io/badge/compiles%20to-7%20languages-2563eb">
-  <img alt="Conformance 78/78" src="https://img.shields.io/badge/conformance-78%2F78%20per%20target-16a34a">
+  <img alt="Conformance 81/81" src="https://img.shields.io/badge/conformance-81%2F81%20per%20target-16a34a">
   <img alt="Syntax: English-like" src="https://img.shields.io/badge/syntax-English--like-f59e0b">
   <a href="docs/BABEL_USER_GUIDE.md"><img alt="Docs" src="https://img.shields.io/badge/docs-read%20the%20guide-0ea5e9"></a>
 </p>
@@ -151,7 +151,8 @@ print CALL acct.describe        # Mina has 110
 - `-7 % 3` is `2`, the way a clock works, not `-1`.
 - Whole numbers are signed 64-bit, so `1 to 3000000` adds up correctly instead of wrapping around. JavaScript and TypeScript are the honest exception: their numbers are exact only up to ±(2^53 − 1), so Babel refuses a bigger literal there and errors if arithmetic would cross that line, instead of quietly rounding your answer.
 - Mistakes are errors everywhere, the same errors: whole-number overflow, dividing by zero (decimals included — no infinity), and reading past the end of a list all stop the program on every target instead of printing a wrong value.
-- `[1, 2] + [3]` is `[1, 2, 3]`. A negative exponent worked out at run time (`n = -1`, then `2 ** n`) is `0.5` on every target.
+- `[1, 2] + [3]` is `[1, 2, 3]`. Powers are exact: `3 ** 34` prints `16677181699666569`, a negative runtime exponent (`n = -1`, then `2 ** n`) is `0.5`, and `2 ** 63` is an overflow error instead of a rounded approximation, on every target.
+- Types you write are promises Babel keeps: `x: int` rejects `1.5` (and `1.0`) at assignment, call, return and append, everywhere. Positions and range bounds must be whole numbers too — `xs[1.5]` is an error, never `undefined` or a silent truncation.
 
 ---
 
@@ -169,19 +170,19 @@ Most "compile to X" tools give you a rough translation and wish you luck. Babel 
 
 > **A Babel program means exactly one thing, and every target must agree with it.**
 
-So Babel keeps one reference answer (its own interpreter), and a **conformance suite** of 81 small programs that check every language, on every push, against that answer — plus a fuzzer (`python tools/fuzz.py`) that generates random programs, functions and classes included, and holds every target to the same answer. Division, text joining, negative remainders, how a list is printed, whether two variables share an object. All of it. Today:
+So Babel keeps one reference answer (its own interpreter), and a **conformance suite** of 84 small programs that check every language, on every push, against that answer — plus a fuzzer (`python tools/fuzz.py`) that generates random programs, functions and classes included, and holds every target to the same answer. Division, text joining, negative remainders, how a list is printed, whether two variables share an object. All of it. Today:
 
 | target | passes |
 |---|---|
-| Python | 81 / 81 |
-| JavaScript | 78 / 78 |
-| TypeScript | 78 / 78 |
-| Java | 78 / 78 |
-| Rust | 78 / 78 |
-| C | 78 / 78 |
-| C++ | 78 / 78 |
+| Python | 84 / 84 |
+| JavaScript | 81 / 81 |
+| TypeScript | 81 / 81 |
+| Java | 81 / 81 |
+| Rust | 81 / 81 |
+| C | 81 / 81 |
+| C++ | 81 / 81 |
 
-(Three of the 81 use Python-only features like pointers and dictionaries, so the other targets skip them.)
+(Three of the 84 use Python-only features like pointers and dictionaries, so the other targets skip them.)
 
 That is why writing Babel is calm. You describe the idea once; the details that differ between languages (how Rust wants ownership spelled, how C wants memory managed, what Java does with a decimal) are Babel's problem, not yours.
 

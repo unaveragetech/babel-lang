@@ -4534,5 +4534,173 @@
   "expected": "1\n2\n[1, 2, 9, 9]\nabc",
   "actual": "1\n2\n[1, 2, 9, 9]\nabc",
   "error": ""
+ },
+ {
+  "case": "82_exact_power_runtime",
+  "target": "python",
+  "code": "ok",
+  "expected": "5559060566555523\n4503599627370496\n-2251799813685248\n1\n1\n-1\n1\n1025\n3072\ntrue\ntrue\n-1024\n1024\n5\n1024\n0.25\n1.25\n[0.25, 3, 1024]\n1024.25\n1024\n0.25\npower: 81",
+  "actual": "5559060566555523\n4503599627370496\n-2251799813685248\n1\n1\n-1\n1\n1025\n3072\ntrue\ntrue\n-1024\n1024\n5\n1024\n0.25\n1.25\n[0.25, 3, 1024]\n1024.25\n1024\n0.25\npower: 81",
+  "error": ""
+ },
+ {
+  "case": "82_exact_power_runtime",
+  "target": "js",
+  "code": "ok",
+  "expected": "5559060566555523\n4503599627370496\n-2251799813685248\n1\n1\n-1\n1\n1025\n3072\ntrue\ntrue\n-1024\n1024\n5\n1024\n0.25\n1.25\n[0.25, 3, 1024]\n1024.25\n1024\n0.25\npower: 81",
+  "actual": "5559060566555523\n4503599627370496\n-2251799813685248\n1\n1\n-1\n1\n1025\n3072\ntrue\ntrue\n-1024\n1024\n5\n1024\n0.25\n1.25\n[0.25, 3, 1024]\n1024.25\n1024\n0.25\npower: 81",
+  "error": ""
+ },
+ {
+  "case": "82_exact_power_runtime",
+  "target": "ts",
+  "code": "ok",
+  "expected": "5559060566555523\n4503599627370496\n-2251799813685248\n1\n1\n-1\n1\n1025\n3072\ntrue\ntrue\n-1024\n1024\n5\n1024\n0.25\n1.25\n[0.25, 3, 1024]\n1024.25\n1024\n0.25\npower: 81",
+  "actual": "5559060566555523\n4503599627370496\n-2251799813685248\n1\n1\n-1\n1\n1025\n3072\ntrue\ntrue\n-1024\n1024\n5\n1024\n0.25\n1.25\n[0.25, 3, 1024]\n1024.25\n1024\n0.25\npower: 81",
+  "error": ""
+ },
+ {
+  "case": "82_exact_power_runtime",
+  "target": "java",
+  "code": "ok",
+  "expected": "5559060566555523\n4503599627370496\n-2251799813685248\n1\n1\n-1\n1\n1025\n3072\ntrue\ntrue\n-1024\n1024\n5\n1024\n0.25\n1.25\n[0.25, 3, 1024]\n1024.25\n1024\n0.25\npower: 81",
+  "actual": "5559060566555523\n4503599627370496\n-2251799813685248\n1\n1\n-1\n1\n1025\n3072\ntrue\ntrue\n-1024\n1024\n5\n1024\n0.25\n1.25\n[0.25, 3, 1024]\n1024.25\n1024\n0.25\npower: 81",
+  "error": ""
+ },
+ {
+  "case": "82_exact_power_runtime",
+  "target": "rust",
+  "code": "ok",
+  "expected": "5559060566555523\n4503599627370496\n-2251799813685248\n1\n1\n-1\n1\n1025\n3072\ntrue\ntrue\n-1024\n1024\n5\n1024\n0.25\n1.25\n[0.25, 3, 1024]\n1024.25\n1024\n0.25\npower: 81",
+  "actual": "5559060566555523\n4503599627370496\n-2251799813685248\n1\n1\n-1\n1\n1025\n3072\ntrue\ntrue\n-1024\n1024\n5\n1024\n0.25\n1.25\n[0.25, 3, 1024]\n1024.25\n1024\n0.25\npower: 81",
+  "error": ""
+ },
+ {
+  "case": "82_exact_power_runtime",
+  "target": "c",
+  "code": "ok",
+  "expected": "5559060566555523\n4503599627370496\n-2251799813685248\n1\n1\n-1\n1\n1025\n3072\ntrue\ntrue\n-1024\n1024\n5\n1024\n0.25\n1.25\n[0.25, 3, 1024]\n1024.25\n1024\n0.25\npower: 81",
+  "actual": "5559060566555523\n4503599627370496\n-2251799813685248\n1\n1\n-1\n1\n1025\n3072\ntrue\ntrue\n-1024\n1024\n5\n1024\n0.25\n1.25\n[0.25, 3, 1024]\n1024.25\n1024\n0.25\npower: 81",
+  "error": ""
+ },
+ {
+  "case": "82_exact_power_runtime",
+  "target": "cpp",
+  "code": "ok",
+  "expected": "5559060566555523\n4503599627370496\n-2251799813685248\n1\n1\n-1\n1\n1025\n3072\ntrue\ntrue\n-1024\n1024\n5\n1024\n0.25\n1.25\n[0.25, 3, 1024]\n1024.25\n1024\n0.25\npower: 81",
+  "actual": "5559060566555523\n4503599627370496\n-2251799813685248\n1\n1\n-1\n1\n1025\n3072\ntrue\ntrue\n-1024\n1024\n5\n1024\n0.25\n1.25\n[0.25, 3, 1024]\n1024.25\n1024\n0.25\npower: 81",
+  "error": ""
+ },
+ {
+  "case": "83_annotation_contract",
+  "target": "python",
+  "code": "ok",
+  "expected": "42\n2\n2.5\nhi\ntrue\n[1, 2, 3]\n[1, 2]\n7\n3\n1024\n0.5",
+  "actual": "42\n2\n2.5\nhi\ntrue\n[1, 2, 3]\n[1, 2]\n7\n3\n1024\n0.5",
+  "error": ""
+ },
+ {
+  "case": "83_annotation_contract",
+  "target": "js",
+  "code": "ok",
+  "expected": "42\n2\n2.5\nhi\ntrue\n[1, 2, 3]\n[1, 2]\n7\n3\n1024\n0.5",
+  "actual": "42\n2\n2.5\nhi\ntrue\n[1, 2, 3]\n[1, 2]\n7\n3\n1024\n0.5",
+  "error": ""
+ },
+ {
+  "case": "83_annotation_contract",
+  "target": "ts",
+  "code": "ok",
+  "expected": "42\n2\n2.5\nhi\ntrue\n[1, 2, 3]\n[1, 2]\n7\n3\n1024\n0.5",
+  "actual": "42\n2\n2.5\nhi\ntrue\n[1, 2, 3]\n[1, 2]\n7\n3\n1024\n0.5",
+  "error": ""
+ },
+ {
+  "case": "83_annotation_contract",
+  "target": "java",
+  "code": "ok",
+  "expected": "42\n2\n2.5\nhi\ntrue\n[1, 2, 3]\n[1, 2]\n7\n3\n1024\n0.5",
+  "actual": "42\n2\n2.5\nhi\ntrue\n[1, 2, 3]\n[1, 2]\n7\n3\n1024\n0.5",
+  "error": ""
+ },
+ {
+  "case": "83_annotation_contract",
+  "target": "rust",
+  "code": "ok",
+  "expected": "42\n2\n2.5\nhi\ntrue\n[1, 2, 3]\n[1, 2]\n7\n3\n1024\n0.5",
+  "actual": "42\n2\n2.5\nhi\ntrue\n[1, 2, 3]\n[1, 2]\n7\n3\n1024\n0.5",
+  "error": ""
+ },
+ {
+  "case": "83_annotation_contract",
+  "target": "c",
+  "code": "ok",
+  "expected": "42\n2\n2.5\nhi\ntrue\n[1, 2, 3]\n[1, 2]\n7\n3\n1024\n0.5",
+  "actual": "42\n2\n2.5\nhi\ntrue\n[1, 2, 3]\n[1, 2]\n7\n3\n1024\n0.5",
+  "error": ""
+ },
+ {
+  "case": "83_annotation_contract",
+  "target": "cpp",
+  "code": "ok",
+  "expected": "42\n2\n2.5\nhi\ntrue\n[1, 2, 3]\n[1, 2]\n7\n3\n1024\n0.5",
+  "actual": "42\n2\n2.5\nhi\ntrue\n[1, 2, 3]\n[1, 2]\n7\n3\n1024\n0.5",
+  "error": ""
+ },
+ {
+  "case": "84_mem_whole_numbers",
+  "target": "python",
+  "code": "ok",
+  "expected": "29\n-7\n4\n[29, 0, 0, -7]",
+  "actual": "29\n-7\n4\n[29, 0, 0, -7]",
+  "error": ""
+ },
+ {
+  "case": "84_mem_whole_numbers",
+  "target": "js",
+  "code": "ok",
+  "expected": "29\n-7\n4\n[29, 0, 0, -7]",
+  "actual": "29\n-7\n4\n[29, 0, 0, -7]",
+  "error": ""
+ },
+ {
+  "case": "84_mem_whole_numbers",
+  "target": "ts",
+  "code": "ok",
+  "expected": "29\n-7\n4\n[29, 0, 0, -7]",
+  "actual": "29\n-7\n4\n[29, 0, 0, -7]",
+  "error": ""
+ },
+ {
+  "case": "84_mem_whole_numbers",
+  "target": "java",
+  "code": "ok",
+  "expected": "29\n-7\n4\n[29, 0, 0, -7]",
+  "actual": "29\n-7\n4\n[29, 0, 0, -7]",
+  "error": ""
+ },
+ {
+  "case": "84_mem_whole_numbers",
+  "target": "rust",
+  "code": "ok",
+  "expected": "29\n-7\n4\n[29, 0, 0, -7]",
+  "actual": "29\n-7\n4\n[29, 0, 0, -7]",
+  "error": ""
+ },
+ {
+  "case": "84_mem_whole_numbers",
+  "target": "c",
+  "code": "ok",
+  "expected": "29\n-7\n4\n[29, 0, 0, -7]",
+  "actual": "29\n-7\n4\n[29, 0, 0, -7]",
+  "error": ""
+ },
+ {
+  "case": "84_mem_whole_numbers",
+  "target": "cpp",
+  "code": "ok",
+  "expected": "29\n-7\n4\n[29, 0, 0, -7]",
+  "actual": "29\n-7\n4\n[29, 0, 0, -7]",
+  "error": ""
  }
 ]

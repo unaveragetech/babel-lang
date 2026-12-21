@@ -109,7 +109,7 @@ repeat 3 times        (a counted loop you don't have to name)
 
 **Newcomer:** Who is right when they disagree?
 
-**Builder:** The interpreter. It is the definition. A target that disagrees has a bug. There are 76 small programs in the conformance suite, plus a generator that writes random ones (`python tools/fuzz.py`) and compares all seven routes.
+**Builder:** The interpreter. It is the definition. A target that disagrees has a bug. There are 84 small programs in the conformance suite, plus a generator that writes random ones (`python tools/fuzz.py`) and compares all seven routes.
 
 ## 5. "Are lists copied when I pass them around?"
 
@@ -178,6 +178,37 @@ with a plain written position like `xs[7]`. No "undefined" leaks through.
 written directly or only appears while running. A power with no real-number
 answer, like a negative base to a fractional exponent, is an error.
 
+**Newcomer:** And when `n` is positive but large — `3 ** 34`?
+
+**Builder:** Exact: `16677181699666569`, on every target that can hold it.
+Whole-number powers are whole-number arithmetic, never a decimal
+approximation, so `2 ** 63` is an overflow error everywhere instead of
+printing `9.223372e18`. Internally the result of `int ** int` is a
+**number** — whole or decimal, decided while running — and the typed
+targets carry it as a tagged value so neither case loses precision. You
+can write that type yourself: `n: number` holds either. (JavaScript and
+TypeScript stop at ±(2^53 − 1) as before, loudly.)
+
+**Newcomer:** I wrote `x: int` and then put `1.5` in it.
+
+**Builder:** That is an error, on the interpreter and every target. A
+written annotation is a contract, not a hint and not a conversion:
+`int` rejects `1.5` and `1.0` alike, `string` rejects numbers, `bool`
+rejects `1`, `array[int]` rejects a decimal element, and the same check
+runs at assignment, at a function call, at `RETURN`, and when appending.
+The one widening is a whole number where `float` (or `number`) is
+declared. `check --strict` catches the cases it can prove from the text;
+the rest are caught while running. A function declared to return `int`
+that ends without `RETURN` is an error too.
+
+**Newcomer:** `xs[1.5]`? `for i in 1.5 to 3`? `MEM_GET(buf, 1.5)`?
+
+**Builder:** Errors, everywhere. Positions, range bounds and steps, and
+MEM sizes, positions and values are whole numbers. A decimal there is
+never truncated and never `undefined` — including an integral decimal
+like `xs[1.0]`, because a decimal is not a whole number even when it
+happens to land on one.
+
 **Newcomer:** Adding two lists?
 
 **Builder:** `[1, 2] + [3]` is `[1, 2, 3]`, a new list; the originals are
@@ -197,10 +228,14 @@ in the order you wrote them.
 
 **Newcomer:** Memory?
 
-**Builder:** Generated C registers every allocation in an arena and frees
+**Builder:** Generated C links every allocation into an arena list through
+an intrusive header — O(1) per allocation, no registry search — and frees
 them all when the program exits, which is enough for LeakSanitizer to run
-clean in CI. It is still not a garbage collector: a long-running program
-that allocates forever will grow. C++ uses RAII and shared pointers.
+clean in CI. Growing a list copies into a fresh block and leaves the old
+one registered until exit, so aliases stay valid; retained buffers sum to
+a bounded multiple of the final size. It is still not a garbage
+collector: a long-running program that allocates forever will grow. C++
+uses RAII and shared pointers.
 
 ## 7. "When should I not use it?"
 

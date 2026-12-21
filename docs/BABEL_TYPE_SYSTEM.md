@@ -140,6 +140,29 @@ DEFINE create_label(text: string, count: int) -> string
 END FUNCTION
 ```
 
+## The annotation contract
+
+A written annotation is **enforced**, not advisory and not coercive, on the
+interpreter and every target:
+
+- `int` accepts only whole numbers — `1.5` and `1.0` are both errors.
+- `float` accepts decimals and whole numbers (the one widening).
+- `number` accepts either: it is the whole-or-decimal type of `int ** int`,
+  whose exponent can turn negative (`2 ** -1` is `0.5`) or stay whole and
+  exact (`3 ** 34`). Before 0.3.0, `number` was a synonym for `float`.
+- `string` accepts only text, `bool` only `true`/`false` (not `1`),
+  `array[T]` only a list whose every element satisfies `T`, and a class
+  name only instances of that class.
+- Checks run at assignment (including later reassignments), parameter
+  binding, `RETURN`, `append`, and index stores. A function declared to
+  return a value that ends without `RETURN` is an error.
+- `babel check --strict` reports mismatches it can prove from the text;
+  the rest fail while running, identically on every target.
+
+Positions, range bounds/steps, and MEM sizes/positions/values follow the
+same rule: they must be whole numbers, and a decimal — even `1.0` — is an
+error everywhere, never a truncation.
+
 ## Variable Type Annotations
 
 You can optionally specify types when declaring variables:
