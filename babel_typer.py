@@ -7,6 +7,11 @@ never have to guess from text.
 
 Types are plain values:
     "int" "float" "string" "bool" "void"
+    "number"              a whole number or a decimal, decided at run time:
+                          the result of int ** int, whose exponent can turn
+                          negative (2 ** -1 is 0.5) or stay whole (3 ** 34
+                          is exact). Typed targets carry it as a tagged value
+                          so neither case loses precision.
     ("list", elem)        elem is a type
     ("obj", "ClassName")
 
@@ -25,7 +30,7 @@ from babel_expr import ExprError, parse_expression
 
 Type = Any
 
-INT, FLOAT, STRING, BOOL, VOID = "int", "float", "string", "bool", "void"
+INT, FLOAT, STRING, BOOL, VOID, NUMBER = "int", "float", "string", "bool", "void", "number"
 
 
 class TypeProblem(Exception):
@@ -52,6 +57,7 @@ class FuncInfo:
     params: list[list[Any]]            # [name, type-or-None]
     ret: Type = None
     ret_declared: bool = False
+    declared_params: set[str] = field(default_factory=set)  # params with a written annotation
     vars: dict[str, Type] = field(default_factory=dict)
     pinned: set[str] = field(default_factory=set)
     loop_vars: set[str] = field(default_factory=set)
@@ -85,8 +91,10 @@ def parse_type(text: Optional[str], classes: set[str]) -> Type:
     low = t.lower()
     if low in ("int", "integer"):
         return INT
-    if low in ("float", "double", "number"):
+    if low in ("float", "double"):
         return FLOAT
+    if low == "number":
+        return NUMBER
     if low in ("string", "str", "text"):
         return STRING
     if low in ("bool", "boolean"):
@@ -108,6 +116,8 @@ def merge(old: Type, new: Type) -> Type:
         return old
     if {old, new} == {INT, FLOAT}:
         return FLOAT
+    if NUMBER in (old, new) and {old, new} <= {INT, FLOAT, NUMBER}:
+        return NUMBER
     if isinstance(old, tuple) and isinstance(new, tuple) and old[0] == new[0] == "list":
         elem = merge(old[1], new[1])
         return ("list", elem)
@@ -157,6 +167,7 @@ class Typer:
                         if t is not None:
                             fi.vars[n] = t
                             fi.pinned.add(n)
+                            fi.declared_params.add(n)
                     if m.name.lower() in ("init", "constructor"):
                         info.init = fi
                         fi.ret = VOID
@@ -171,6 +182,7 @@ class Typer:
                     if t is not None:
                         fi.vars[n] = t
                         fi.pinned.add(n)
+                        fi.declared_params.add(n)
                 self.funcs[stmt.name] = fi
         self.class_names = class_names
 
@@ -325,11 +337,18 @@ class Typer:
             if op == "/":
                 return FLOAT
             if op == "**":
-                # A runtime exponent can turn negative, and then the answer is
-                # a decimal (2 ** -1 is 0.5). Only a written non-negative
-                # whole-number exponent keeps the result a whole number.
-                literal = node[3][0] == "num" and isinstance(node[3][1], int)
-                return INT if a == INT and literal else FLOAT
+                # int ** int is exact whole-number arithmetic when the
+                # exponent is non-negative (3 ** 34) and a decimal when it
+                # turns negative (2 ** -1 is 0.5), so the result is always
+                # a tagged "number": typed targets keep both cases exact
+                # instead of lowering the power to a float approximation.
+                if a == INT and b == INT:
+                    return NUMBER
+                if NUMBER in (a, b):
+                    return NUMBER
+                return FLOAT
+            if NUMBER in (a, b) and op in ("+", "-", "*", "%"):
+                return NUMBER
             if a is None or b is None:
                 return a or b
             return FLOAT if FLOAT in (a, b) else INT

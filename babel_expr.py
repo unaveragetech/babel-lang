@@ -429,6 +429,33 @@ def _mod(left: Any, right: Any) -> Any:
 
 
 def _pow(left: Any, right: Any) -> Any:
+    """Exact checked integer power; float only for negative/float exponents.
+
+    int ** int with a non-negative exponent is whole-number arithmetic and
+    overflows loudly past signed 64 bits (2 ** 63 is an error, 3 ** 34 is
+    exact). A negative integer exponent gives a decimal (2 ** -1 is 0.5).
+    Binary exponentiation with a check after every multiply means a huge
+    exponent overflows in at most 63 steps instead of building a huge int.
+    """
+    if type(left) is int and type(right) is int:
+        if right < 0:
+            if left == 0:
+                raise ExprError("cannot divide by zero (zero to a negative power)")
+            return check_number(float(left) ** right)
+        if left == 0:
+            return 1 if right == 0 else 0
+        if left == 1:
+            return 1
+        if left == -1:
+            return 1 if right % 2 == 0 else -1
+        result, base, exp = 1, left, right
+        while exp:
+            if exp & 1:
+                result = check_int(result * base)
+            exp >>= 1
+            if exp:
+                base = check_int(base * base)
+        return result
     if left == 0 and isinstance(right, (int, float)) and right < 0:
         raise ExprError("cannot divide by zero (zero to a negative power)")
     try:
@@ -438,6 +465,19 @@ def _pow(left: Any, right: Any) -> Any:
     except ZeroDivisionError:
         raise ExprError("cannot divide by zero (zero to a negative power)") from None
     return check_number(result)
+
+
+def checked_abs(value: Any) -> Any:
+    """abs() under the error contract: abs of the smallest whole number
+    overflows, because its positive twin does not fit in signed 64 bits."""
+    return check_number(abs(value))
+
+
+def checked_sum(values: Any) -> Any:
+    total: Any = 0
+    for value in values:
+        total = check_number(total + value)
+    return total
 
 
 _BIN: dict[str, Callable[[Any, Any], Any]] = {
