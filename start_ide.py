@@ -27,7 +27,7 @@ def wait_for_server(host: str, port: int, timeout_seconds: float = 12.0) -> bool
     return False
 
 
-def parse_args() -> argparse.Namespace:
+def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         description="Start the Babel IDE backend and open the browser.",
     )
@@ -35,7 +35,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--port", type=int, help="Port for IDE backend (default: auto-find from 5000)")
     parser.add_argument("--no-browser", action="store_true", help="Do not auto-open browser")
     parser.add_argument("--debug", action="store_true", help="Enable Flask debug mode for IDE backend")
-    return parser.parse_args()
+    return parser.parse_args(argv)
 
 
 def load_dotenv_file(path: Path) -> dict[str, str]:
@@ -124,17 +124,19 @@ def start_babel_ide(host: str = "127.0.0.1", port: int | None = None, open_brows
     return 0
 
 
-if __name__ == "__main__":
-    args = parse_args()
+def main(argv: list[str] | None = None) -> int:
+    args = parse_args(argv)
     try:
-        raise SystemExit(
-            start_babel_ide(
-                host=args.host,
-                port=args.port,
-                open_browser=not args.no_browser,
-                debug=args.debug,
-            )
+        return start_babel_ide(
+            host=args.host,
+            port=args.port,
+            open_browser=not args.no_browser,
+            debug=args.debug,
         )
     except KeyboardInterrupt:
         print("Interrupted.")
-        raise SystemExit(130)
+        return 130
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

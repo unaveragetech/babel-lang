@@ -1,0 +1,13 @@
+include LICENSE README.md requirements-dev.txt requirements-ide.txt
+include setup_babel.py setup_babel.bat start_babel_ide.bat benchmark_runtime.py
+graft docs
+graft examples
+graft showcase
+graft tests
+graft tools
+graft cross lang example
+global-exclude *.pyc
+global-exclude __pycache__
+prune artifacts
+prune toolchain
+prune fuzz_failures

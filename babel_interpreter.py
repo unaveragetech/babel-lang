@@ -24,6 +24,7 @@ from babel_expr import (
     parse_expression,
     show as show_value,
 )
+from babel_version import __version__  # noqa: F401  (re-exported)
 from lang_rules.rules_factory import RulesFactory, TargetLang
 
 
@@ -2504,6 +2505,7 @@ class BabelStrictAnalyzer:
         "ADDRESS",
         "DEREF",
         "NEW",
+        "IN",
     }
 
     _BUILTINS = {
@@ -2931,28 +2933,35 @@ def output_path_for(target_lang: TargetLang) -> str:
     return f"output.{extension_for(target_lang)}"
 
 
-def main() -> None:
+def main(argv: Optional[list[str]] = None) -> int:
+    """`babel_interpreter.py <input.bbl> <language|run|check> [flags]`.
+
+    Returns the process exit code; the `babel` command (babel_cli.py) is the
+    friendlier front door and delegates here.
+    """
+    args = list(sys.argv[1:] if argv is None else argv)
     for stream in (sys.stdout, sys.stderr):  # Windows consoles default to a codepage without most of Unicode
         if hasattr(stream, "reconfigure"):
             stream.reconfigure(encoding="utf-8", errors="replace")
     os.environ.setdefault("PYTHONIOENCODING", "utf-8")
-    if len(sys.argv) < 3:
-        print("Usage: python babel_interpreter.py <input.bbl> <language|run>")
+    if len(args) < 2:
+        print("Usage: python babel_interpreter.py <input.bbl> <language|run|check>")
         print("Optional flags: --strict (for check), --full-runtime-helpers")
         print(f"Supported languages: {', '.join(RulesFactory.get_supported_languages())}")
-        sys.exit(1)
+        return 1
 
-    input_file = sys.argv[1]
-    mode = sys.argv[2].lower()
-    flags = {arg.lower() for arg in sys.argv[3:]}
+    input_file = args[0]
+    mode = args[1].lower()
+    flags = {arg.lower() for arg in args[2:]}
     full_runtime_helpers = "--full-runtime-helpers" in flags
-    code = Path(input_file).read_text(encoding="utf-8")
 
     try:
+        code = Path(input_file).read_text(encoding="utf-8")
+
         if mode == "run":
             for line in BabelInterpreter().run(code):
                 print(line)
-            return
+            return 0
 
         if mode == "check":
             strict = "--strict" in flags
@@ -2960,20 +2969,20 @@ def main() -> None:
             if diagnostics:
                 for diagnostic in diagnostics:
                     print(diagnostic, file=sys.stderr)
-                sys.exit(1)
+                return 1
             print("No syntax problems found.")
-            return
+            return 0
 
         target_lang = TargetLang(mode)
         output_file = output_path_for(target_lang)
         interpreter = BabelInterpreter(target_lang, emit_all_helpers=full_runtime_helpers)
         interpreter.compile(code, output_file)
         print(f"Compiled to {output_file}")
-        sys.exit(run_output_file_line_by_line(output_file, mode))
+        return run_output_file_line_by_line(output_file, mode)
     except (BabelError, ValueError, FileNotFoundError) as exc:
         print(f"Error: {exc}", file=sys.stderr)
-        sys.exit(1)
+        return 1
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

@@ -82,3 +82,29 @@ jobs:
         env:
           BABEL_SANITIZE: "1"
         run: python tools/conformance.py --targets c,cpp --details
+
+  packaging:
+    # Build sdist+wheel and use the installed `babel` command from a clean
+    # venv and a different directory, the way a new user receives it.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Build sdist and wheel
+        run: |
+          pip install build
+          python -m build
+          ls -lh dist/
+      - name: Clean-venv install and smoke test
+        run: |
+          python -m venv /tmp/babel-clean
+          /tmp/babel-clean/bin/pip install dist/*.whl
+          cd /tmp
+          /tmp/babel-clean/bin/babel --version
+          printf 'for each name in ["Ada", "Grace"]\n    print "Hello, " + name + "!"\n' > hello.bbl
+          /tmp/babel-clean/bin/babel run hello.bbl
+          /tmp/babel-clean/bin/babel check hello.bbl --strict
+          /tmp/babel-clean/bin/babel hello.bbl js
+          /tmp/babel-clean/bin/babel hello.bbl c

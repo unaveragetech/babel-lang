@@ -28,3 +28,8 @@ test_script.py
 # bundled toolchain (downloaded by tools/get_rust.py)
 toolchain/
 fuzz_failures/
+
+# packaging build output
+dist/
+build/
+*.egg-info/

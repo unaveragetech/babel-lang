@@ -20,7 +20,14 @@ STATIC_DIR = Path(__file__).resolve().parent
 PROJECT_DIR = STATIC_DIR.parent
 INTERPRETER = PROJECT_DIR / "babel_interpreter.py"
 DOCS_DIR = PROJECT_DIR / "docs"
-IDE_RUN_OUTPUTS_DIR = PROJECT_DIR / "artifacts" / "ide_runs"
+# Run artifacts live in the project when running from a checkout. From an
+# installed wheel PROJECT_DIR is site-packages (often read-only), so fall
+# back to ./artifacts under the current directory. BABEL_IDE_ARTIFACTS wins.
+IDE_RUN_OUTPUTS_DIR = Path(
+    os.environ.get("BABEL_IDE_ARTIFACTS")
+    or (PROJECT_DIR / "artifacts" / "ide_runs" if (PROJECT_DIR / "docs").is_dir()
+        else Path.cwd() / "artifacts" / "ide_runs")
+)
 
 app = Flask(__name__, static_folder=str(STATIC_DIR))
 
