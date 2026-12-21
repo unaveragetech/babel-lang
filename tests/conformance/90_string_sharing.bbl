@@ -1,0 +1,25 @@
+COMMENT Strings are values: growing one name never changes another
+s = "ab"
+t = s
+s = s + "cd"
+print t
+print s
+u = "x"
+v = u
+u += "yz"
+print v
+print u
+xs = [s, "q"]
+s = s + "!"
+print xs
+print s
+function grow(w: string) -> string
+    w = w + "?"
+    return w
+print grow(t)
+print t
+line = ""
+for i in 1 to 5
+    line = line + i
+print line
+print LENGTH OF line

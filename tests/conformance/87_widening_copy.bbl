@@ -1,0 +1,31 @@
+COMMENT Widening conversion copies; mutating the copy leaves the original
+xs: array[int] = [1, 2]
+ys: array[float] = xs
+ys[0] = 2.5
+print xs
+print ys
+ns: array[number] = xs
+append 3.5 to ns
+print xs
+print ns
+fs: array[float] = [1.5, 2.5]
+ms: array[number] = fs
+append 3 to ms
+print fs
+print ms
+grid: array[array[int]] = [[1, 2], [3]]
+wide: array[array[float]] = grid
+wide[0][0] = 9.5
+print grid
+print wide
+function poke(a: array[float]) -> float
+    a[0] = 7.5
+    return a[0]
+print poke(xs)
+print xs
+function widen(a: array[int]) -> array[float]
+    return a
+ws = widen(xs)
+ws[1] = 8.5
+print xs
+print ws

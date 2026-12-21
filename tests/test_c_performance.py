@@ -69,3 +69,29 @@ def test_c_allocation_scaling(tmp_path):
 def test_c_framebuffer_workload(tmp_path):
     out, elapsed = run_c(tmp_path, "frames.bbl", FRAME_PROGRAM)
     assert elapsed < 10, f"C framebuffer workload took {elapsed:.1f}s"
+
+
+# Graphics-like: build each frame as one growing string, pixel by pixel.
+STRING_FRAME_PROGRAM = """\
+out = ""
+for frame in 1 to 60
+    line = ""
+    for y in 0 to 47
+        for x in 0 to 63
+            v = (x * y + frame) % 10
+            line = line + v
+        line = line + "x"
+    out = line
+print LENGTH OF out
+"""
+
+
+@pytest.mark.skipif(not (shutil.which("gcc") or shutil.which("clang")),
+                    reason="no C compiler")
+def test_c_string_frame_workload(tmp_path):
+    # Round 3 expert: C ray tracing 6.7s vs C++ 0.575s. Root cause was
+    # quadratic string concatenation (copy the whole frame per pixel);
+    # copy-on-write growth keeps it linear. Generous bound.
+    out, elapsed = run_c(tmp_path, "stringframe.bbl", STRING_FRAME_PROGRAM)
+    assert "3120" in out
+    assert elapsed < 10, f"C string-frame workload took {elapsed:.1f}s (quadratic concat?)"

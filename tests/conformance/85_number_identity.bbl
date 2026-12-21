@@ -1,0 +1,20 @@
+COMMENT A number remembers whole vs decimal on every target
+whole: number = 3
+decimal: number = 3.0
+print whole
+print decimal
+print whole = decimal
+print whole + decimal
+print decimal * 2
+print whole ** 2
+neg = 0 - 1
+print 2 ** neg
+print min(decimal, 4)
+print max(whole, 2.5)
+xs: array[number] = [1, 2.0, 3]
+print xs
+print sum(xs)
+print 1 in xs
+print 2 in xs
+for each v in xs
+    print v + 1

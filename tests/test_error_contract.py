@@ -52,6 +52,27 @@ ERROR_PROGRAMS = {
     "mem_frac_new": "buf = MEM_NEW(2.5)\nprint buf\n",
     "mem_frac_set_value": "buf = MEM_NEW(4)\nMEM_SET(buf, 1, 1.5)\nprint buf\n",
     "mem_negative_size": "buf = MEM_NEW(0 - 1)\nprint buf\n",
+    # Round 4: a decimal number is refused where int is declared, in
+    # every context, on every target (JS/TS carry a tagged number).
+    "number_decimal_to_int": "n: number = 3.0\nx: int = n\nprint x\n",
+    "number_decimal_param": "function f(v: int) -> int\n    return v\nn: number = 3.0\nprint f(n)\n",
+    "number_decimal_append": "xs: array[int] = [1]\nn: number = 3.0\nappend n to xs\nprint xs\n",
+    "number_decimal_index_store": "xs: array[int] = [1]\nn: number = 3.0\nxs[0] = n\nprint xs\n",
+    "number_decimal_index": "xs = [10, 20]\nn: number = 1.0\nprint xs[n]\n",
+    "number_decimal_range": "n: number = 3.0\nfor i in 1 to n\n    print i\n",
+    "number_decimal_mem": "n: number = 3.0\nbuf = MEM_NEW(n)\nprint MEM_LEN(buf)\n",
+    "number_decimal_return": "function f() -> int\n    n: number = 3.0\n    return n\nprint f()\n",
+    "number_negative_pow_to_int": "n = 1 ** -1\nx: int = n\nprint x\n",
+    "number_decimal_arith_to_int": "a: number = 1.5\nb = a + 2.5\nx: int = b\nprint x\n",
+    # The element contract belongs to the list object: mutation through
+    # any alias is enforced, never silently detached.
+    "alias_append_violation": "xs: array[int] = [1, 2]\nys = xs\nappend 3.5 to ys\nprint xs\n",
+    "alias_index_violation": "xs: array[int] = [1, 2]\nys = xs\nys[0] = 3.5\nprint xs\n",
+    "alias_param_violation": "function poke(a)\n    append 3.5 to a\nxs: array[int] = [1, 2]\npoke(xs)\nprint xs\n",
+    "alias_nested_violation": "xs: array[array[int]] = [[1, 2], [3]]\ninner = xs[0]\nappend 3.5 to inner\nprint xs\n",
+    # Checked sum/min/max on every target.
+    "sum_overflow": "xs = [9223372036854775807, 1]\nprint sum(xs)\n",
+    "min_empty": "xs: array[int] = []\nprint min(xs)\n",
 }
 
 TARGET_TOOLS = {

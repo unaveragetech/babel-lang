@@ -164,6 +164,16 @@ class Program:
             "function typed_ident(v: int) -> int\n    return v * 2\nprint typed_ident(21)",
             "membuf = MEM_NEW(3)\nMEM_SET(membuf, 1, 29)\nprint MEM_GET(membuf, 1)",
             "pow_y = 2 ** 10\nprint pow_y + 1\nprint pow_y > 100\nprint [pow_y, 0.5]",
+            # Round 4: number identity, widening copies, alias contract,
+            # checked sum/min/max must agree on every target.
+            "num_w: number = 3\nnum_d: number = 3.0\nprint num_w + num_d\nprint num_w = num_d\nprint min(num_d, 4)",
+            "arr_n: array[number] = [1, 2.0, 3]\nprint arr_n\nprint sum(arr_n)\nfirst_n: int = arr_n[0]\nprint first_n",
+            "wide_src: array[int] = [1, 2]\nwide_dst: array[float] = wide_src\nwide_dst[0] = 2.5\nprint wide_src\nprint wide_dst",
+            "wide_src: array[int] = [1, 2]\nwide_num: array[number] = wide_src\nappend 3.5 to wide_num\nprint wide_src\nprint wide_num",
+            "alias_src: array[int] = [1, 2]\nalias_dst = alias_src\nappend 3 to alias_dst\nprint alias_src",
+            "nested_w: array[array[int]] = [[1, 2], [3]]\nnested_f: array[array[float]] = nested_w\nnested_row = nested_f[0]\nnested_row[0] = 9.5\nprint nested_w\nprint nested_f",
+            "print sum([1, 2, 3]) + min([3, 1, 2]) + max(3.5, 1, 2)",
+            "str_a = \"ab\"\nstr_b = str_a\nstr_a = str_a + \"cd\"\nprint str_b\nprint str_a",
         ])
         lines = [edge]
         if edge.startswith("exp_neg"):
@@ -210,6 +220,14 @@ ERROR_SHAPES = [
     "x: int = {frac}\nprint x\n",
     "buf = MEM_NEW(4)\nprint MEM_GET(buf, {frac})\n",
     "buf = MEM_NEW({frac})\nprint buf\n",
+    # Round 4 differential errors: decimal number where int is declared,
+    # and element-contract violations through aliases.
+    "n: number = 3.0\nx: int = n\nprint x\n",
+    "n = 1 ** -1\nx: int = n\nprint x\n",
+    "xs: array[int] = [1, 2]\nys = xs\nappend 3.5 to ys\nprint xs\n",
+    "xs: array[int] = [1, 2]\nys = xs\nys[0] = 3.5\nprint xs\n",
+    "function poke(a)\n    append 3.5 to a\nxs: array[int] = [1, 2]\npoke(xs)\nprint xs\n",
+    "xs: array[int] = []\nprint min(xs)\n",
 ]
 
 

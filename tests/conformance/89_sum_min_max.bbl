@@ -1,0 +1,12 @@
+print sum([1, 2, 3])
+print sum([1.5, 2.5])
+print sum([])
+xs: array[number] = [1, 2.0, 3]
+print sum(xs)
+print min([3, 1, 2])
+print max([3.5, 1.5])
+print min(xs)
+print max(xs)
+print min(3, 1, 2)
+print max(3.5, 1, 2)
+print abs(0 - 5)

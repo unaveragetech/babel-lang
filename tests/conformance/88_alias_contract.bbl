@@ -1,0 +1,31 @@
+COMMENT Aliases stay aliases; valid mutation is visible through both names
+xs: array[int] = [1, 2]
+ys = xs
+append 3 to ys
+print xs
+ys[0] = 10
+print xs
+function add_one(a: array[int])
+    append 99 to a
+add_one(xs)
+print xs
+function ident(a)
+    return a
+zs = ident(xs)
+append 7 to zs
+print xs
+grid: array[array[int]] = [[1, 2], [3]]
+inner = grid[0]
+append 5 to inner
+print grid
+class Bag
+    function init(self, items: array[int])
+        self.items = items
+    function add(self, v: int)
+        append v to self.items
+bag = NEW Bag WITH xs
+bag.add(42)
+print xs
+mixed = [1, 2]
+append 3.5 to mixed
+print mixed

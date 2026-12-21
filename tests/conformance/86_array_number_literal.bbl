@@ -1,0 +1,23 @@
+COMMENT array[number] elements keep whole/decimal identity
+xs: array[number] = [1, 2.0]
+x: int = xs[0]
+print x
+append 3.5 to xs
+append 4 to xs
+print xs
+nested: array[array[number]] = [[1, 2.0], [3.0]]
+y: int = nested[0][0]
+print y
+print nested
+function make() -> array[number]
+    return [5, 6.0]
+zs = make()
+z: int = zs[0]
+print z
+print zs
+empty: array[number] = []
+append 7 to empty
+append 8.0 to empty
+print empty
+w: int = empty[0]
+print w
