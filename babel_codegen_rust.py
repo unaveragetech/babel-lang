@@ -95,7 +95,8 @@ _HELPERS: dict[str, list[str]] = {
         "fn _babel_mod(a: i64, b: i64) -> i64 {",
         "    if b == 0 { panic!(\"cannot divide by zero (remainder by zero)\"); }",
         "    if b == -1 { return 0; }",
-        "    ((a % b) + b) % b",
+        "    let r = a % b;",
+        "    if r != 0 && ((r < 0) != (b < 0)) { r + b } else { r }",
         "}",
     ],
     "_babel_fmod": [
@@ -670,6 +671,10 @@ class RustEmitter(Emitter):
         return self.compare_codes(op, left, a, right, b)
 
     def contains(self, seq: str, seq_type: Any, item: str) -> str:
+        if is_list(seq_type) and is_obj(seq_type[1]):
+            # Class instances compare by identity (as in the reference);
+            # Vec::contains would need PartialEq on the instance type.
+            return f"{seq}.borrow().iter().any(|e| Rc::ptr_eq(e, &{item}))"
         return f"{seq}.borrow().contains(&{item})"
 
     def str_contains(self, text: str, part: str) -> str:

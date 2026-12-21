@@ -66,6 +66,7 @@ class FuncInfo:
     # the object, so the append is an error, not a conversion copy that
     # silently detaches the alias (Round 3 finding R3-04).
     declared_alias: set[str] = field(default_factory=set)
+    declared_loop_types: dict[str, Type] = field(default_factory=dict)
     ret_alias: bool = False  # returns a list carrying a written contract
     loop_vars: set[str] = field(default_factory=set)
     plain: set[str] = field(default_factory=set)       # names also set outside a FOR header
@@ -376,6 +377,29 @@ class Typer:
                 else:
                     elem = INT
                 scope.loop_vars.add(stmt.var)
+                if isinstance(elem, tuple) and elem[0] == "list" \
+                        and self._declared_source(tree(stmt.iterable), scope):
+                    # The loop variable aliases an element carrying a
+                    # written contract (array[array[int]] rows): appending
+                    # a wider element must error, not widen the variable
+                    # into a detached copy (Round 4 finding R4-02).
+                    previous = scope.declared_loop_types.get(stmt.var)
+                    if previous is not None and previous != elem:
+                        # One variable has one type on compiled targets:
+                        # reusing a loop variable for rows of a different
+                        # declared type would widen it into a detached
+                        # copy and silently lose mutations. Fail loudly
+                        # and let the program use a second name.
+                        raise TypeProblem(
+                            f"loop variable `{stmt.var}` is used for both "
+                            f"{previous} and {elem} rows; use a different "
+                            "loop variable name for each declared row type")
+                    scope.declared_loop_types[stmt.var] = elem
+                    if stmt.var not in scope.declared_alias:
+                        scope.declared_alias.add(stmt.var)
+                        if scope.vars.get(stmt.var) != elem:
+                            scope.vars[stmt.var] = elem
+                        self.changed = True
                 self._set_var(scope, stmt.var, elem, loop=True)
                 self._block(stmt.body, scope)
             elif kind in ("SetDerefStmt", "ImportStmt"):
