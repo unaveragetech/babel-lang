@@ -22,6 +22,9 @@ from babel_expr import (
     Context as ExprContext,
     ExprError,
     ExprNameError,
+    check_number,
+    checked_abs,
+    checked_sum,
     evaluate as evaluate_expression,
     parse_expression,
     show as show_value,
@@ -1373,6 +1376,7 @@ class BabelRuntimeInterpreter:
         self._ast_cache: dict[str, Any] = {}
         self._globals: dict[str, Any] = {}
         self._current_line = 0
+        self._instance_classes: dict[int, tuple[Any, str]] = {}
 
     def run(self) -> list[str]:
         env: dict[str, Any] = {}
@@ -1383,22 +1387,34 @@ class BabelRuntimeInterpreter:
         )
         return self.output
 
+    @staticmethod
+    def _mem_int(value: Any, what: str) -> int:
+        # MEM positions, sizes and values are whole numbers. A decimal is
+        # an error everywhere, never a truncation (see docs/BLUE_PAPER.md).
+        if type(value) is not int:
+            raise BabelError(f"{what} must be a whole number")
+        return value
+
     def _mem_new(self, size: Any) -> list[int]:
-        count = int(size)
+        count = self._mem_int(size, "MEM_NEW size")
         if count < 0:
             raise BabelError("MEM_NEW size cannot be negative")
         return [0 for _ in range(count)]
 
     def _mem_get(self, buf: Any, idx: Any) -> Any:
-        if not 0 <= int(idx) < len(buf):
+        pos = self._mem_int(idx, "MEM_GET position")
+        if not 0 <= pos < len(buf):
             raise BabelError(f"MEM_GET position {idx} is out of range")
-        return buf[int(idx)]
+        return buf[pos]
 
     def _mem_set(self, buf: Any, idx: Any, value: Any) -> Any:
-        if not 0 <= int(idx) < len(buf):
+        pos = self._mem_int(idx, "MEM_SET position")
+        stored = self._mem_int(value, "MEM_SET value")
+        check_number(stored)
+        if not 0 <= pos < len(buf):
             raise BabelError(f"MEM_SET position {idx} is out of range")
-        buf[int(idx)] = value
-        return value
+        buf[pos] = stored
+        return stored
 
     def _mem_len(self, buf: Any) -> int:
         return len(buf)
@@ -1421,6 +1437,97 @@ class BabelRuntimeInterpreter:
             base = getattr(base, part)
         setattr(base, parts[-1], value)
 
+    # -- annotation contract -------------------------------------------------
+    # A written annotation is enforced, not advisory and not coercive:
+    # `x: int` rejects 1.5 and 1.0 alike, on the interpreter and every
+    # target. The one widening is int where float is declared.
+    def _declared_type(self, text: Optional[str]) -> Any:
+        if not text:
+            return None
+        from babel_typer import parse_type
+        return parse_type(text, set(self.classes))
+
+    @staticmethod
+    def _type_name(t: Any) -> str:
+        if isinstance(t, tuple):
+            if t[0] == "list":
+                return f"array[{BabelRuntimeInterpreter._type_name(t[1])}]"
+            return t[1]
+        return str(t)
+
+    @staticmethod
+    def _kind_name(value: Any) -> str:
+        if isinstance(value, bool):
+            return "a true/false"
+        if type(value) is int:
+            return "a whole number"
+        if type(value) is float:
+            return "a decimal"
+        if isinstance(value, str):
+            return "text"
+        if isinstance(value, list):
+            return "a list"
+        if value is None:
+            return "nothing"
+        return "an object"
+
+    def _check_typed(self, value: Any, t: Any, what: str, line: int) -> Any:
+        """Return value (widened int->float where declared) or raise."""
+        if t is None:
+            return value
+        def bad() -> BabelError:
+            return BabelError(
+                f"Line {line}: {what} is declared {self._type_name(t)} "
+                f"but got {self._kind_name(value)} ({show_value(value)})"
+            )
+        if t == "int":
+            if type(value) is not int:
+                raise bad()
+            return check_number(value)
+        if t == "float":
+            if type(value) is int:
+                return float(value)
+            if type(value) is float:
+                return check_number(value)
+            raise bad()
+        if t == "number":
+            if type(value) in (int, float):
+                return check_number(value)
+            raise bad()
+        if t == "string":
+            if not isinstance(value, str):
+                raise bad()
+            return value
+        if t == "bool":
+            if not isinstance(value, bool):
+                raise bad()
+            return value
+        if t == "void":
+            if value is not None:
+                raise bad()
+            return value
+        if isinstance(t, tuple) and t[0] == "list":
+            if not isinstance(value, list):
+                raise bad()
+            checked = [self._check_typed(v, t[1], what + " element", line) for v in value]
+            if any(c is not v for c, v in zip(checked, value)):
+                # Widening converted elements: a converted list is a new
+                # list, as on the typed targets; the original is untouched.
+                return checked
+            return value
+        if isinstance(t, tuple) and t[0] == "obj":
+            entry = self._instance_classes.get(id(value))
+            if entry is None or entry[1] != t[1]:
+                raise bad()
+            return value
+        return value
+
+    def _annotation_of(self, env: dict[str, Any], name: str) -> Any:
+        key = "\0babel-type:" + name
+        if key in env:
+            return env[key]
+        return self._globals.get(key)
+
     def _invoke_function(self, fn: FunctionDef, args: tuple[Any, ...], bound_self: Optional[Any] = None) -> Any:
         local_env: dict[str, Any] = {}
         params = list(fn.params)
@@ -1436,12 +1543,27 @@ class BabelRuntimeInterpreter:
             raise BabelError(
                 f"Function `{fn.name}` expects {len(params)} argument(s), got {len(arg_values)}"
             )
-        for (param_name, _), value in zip(params, arg_values):
+        for (param_name, param_type), value in zip(params, arg_values):
+            declared = self._declared_type(param_type)
+            if declared is not None:
+                value = self._check_typed(
+                    value, declared, f"parameter `{param_name}` of `{fn.name}`", fn.line)
+                local_env["\0babel-type:" + param_name] = declared
             local_env[param_name] = value
+        is_ctor = fn.name.lower() in ("init", "constructor")
+        ret_declared = None if is_ctor else self._declared_type(fn.return_type)
         try:
             self._run_block(fn.body, local_env)
         except ReturnSignal as signal:
+            if ret_declared is not None:
+                return self._check_typed(
+                    signal.value, ret_declared, f"return value of `{fn.name}`", fn.line)
             return signal.value
+        if ret_declared is not None and ret_declared != "void":
+            raise BabelError(
+                f"Line {fn.line}: `{fn.name}` is declared to return "
+                f"{self._type_name(ret_declared)} but ended without RETURN"
+            )
         return None
 
     def _instantiate_class(self, class_name: str, *args: Any) -> Any:
@@ -1449,6 +1571,7 @@ class BabelRuntimeInterpreter:
         if cls is None:
             raise BabelError(f"Unknown class: {class_name}")
         instance = types.SimpleNamespace()
+        self._instance_classes[id(instance)] = (instance, class_name)
 
         def make_method(method_def: FunctionDef):
             return lambda *margs, _method=method_def, _instance=instance: self._invoke_function(_method, margs, _instance)
@@ -1476,7 +1599,12 @@ class BabelRuntimeInterpreter:
     def _run_stmt(self, stmt: Statement, env: dict[str, Any]) -> None:
         if True:
             if isinstance(stmt, AssignStmt):
-                env[stmt.name] = self._eval(stmt.expr, env)
+                value = self._eval(stmt.expr, env)
+                declared = self._declared_type(stmt.var_type) if stmt.var_type else self._annotation_of(env, stmt.name)
+                if declared is not None:
+                    value = self._check_typed(value, declared, f"`{stmt.name}`", stmt.line)
+                    env["\0babel-type:" + stmt.name] = declared
+                env[stmt.name] = value
             elif isinstance(stmt, SetAttrStmt):
                 self._set_attr_target(stmt.target, self._eval(stmt.expr, env), env)
             elif isinstance(stmt, SetDerefStmt):
@@ -1490,6 +1618,10 @@ class BabelRuntimeInterpreter:
                 value = self._eval(stmt.expr, env)
                 if isinstance(container, list) and type(index) is not int:
                     raise BabelError(f"Line {stmt.line}: a list position must be a whole number")
+                if re.fullmatch(r"[A-Za-z_]\w*", stmt.name):
+                    declared = self._annotation_of(env, stmt.name)
+                    if isinstance(declared, tuple) and declared[0] == "list":
+                        value = self._check_typed(value, declared[1], f"`{stmt.name}` element", stmt.line)
                 try:
                     container[index] = value
                 except IndexError:
@@ -1497,16 +1629,24 @@ class BabelRuntimeInterpreter:
             elif isinstance(stmt, AddStmt):
                 from babel_expr import _add as _babel_add_values
                 try:
-                    env[stmt.name] = _babel_add_values(env.get(stmt.name, 0), self._eval(stmt.expr, env))
+                    value = _babel_add_values(env.get(stmt.name, 0), self._eval(stmt.expr, env))
                 except ExprError as exc:
                     raise BabelError(f"Line {stmt.line}: {exc}") from exc
+                declared = self._annotation_of(env, stmt.name)
+                if declared is not None:
+                    value = self._check_typed(value, declared, f"`{stmt.name}`", stmt.line)
+                env[stmt.name] = value
             elif isinstance(stmt, AppendStmt):
+                value = self._eval(stmt.expr, env)
                 if "." in stmt.name:
-                    self._eval(stmt.name, env).append(self._eval(stmt.expr, env))
+                    self._eval(stmt.name, env).append(value)
                 else:
+                    declared = self._annotation_of(env, stmt.name)
+                    if isinstance(declared, tuple) and declared[0] == "list":
+                        value = self._check_typed(value, declared[1], f"`{stmt.name}` element", stmt.line)
                     if stmt.name not in env and stmt.name not in self._globals:
                         env[stmt.name] = []
-                    self._lookup(stmt.name, env).append(self._eval(stmt.expr, env))
+                    self._lookup(stmt.name, env).append(value)
             elif isinstance(stmt, PrintStmt):
                 self.output.append(self._eval_print(stmt.expr, env))
             elif isinstance(stmt, ReturnStmt):
@@ -1555,6 +1695,9 @@ class BabelRuntimeInterpreter:
                 if isinstance(iterable, list):
                     iterable = list(iterable)  # a snapshot: appending in the body does not extend the loop
                 for value in iterable:
+                    declared = self._annotation_of(env, stmt.var)
+                    if declared is not None:
+                        value = self._check_typed(value, declared, f"`{stmt.var}`", stmt.line)
                     env[stmt.var] = value
                     try:
                         self._run_block(stmt.body, env)
@@ -1662,7 +1805,7 @@ class BabelRuntimeInterpreter:
 
 
 _SAFE_BUILTINS: dict[str, Any] = {
-    "range": range, "len": len, "abs": abs, "min": min, "max": max, "sum": sum,
+    "range": range, "len": len, "abs": checked_abs, "min": min, "max": max, "sum": checked_sum,
     "sorted": sorted, "str": str, "int": int, "float": float, "bool": bool,
 }
 
@@ -1743,6 +1886,16 @@ class CodeGenerator:
 
 
 class PythonGenerator(CodeGenerator):
+    def __init__(self, type_context: Optional[TypeContext] = None, emit_all_helpers: bool = False):
+        super().__init__(type_context, emit_all_helpers)
+        self._annotated: list[dict[str, str]] = [{}]   # scope stack: name -> declared type
+        self._return_types: list[Optional[str]] = []
+
+    def _typed(self, code: str, spec: Optional[str], what: str) -> str:
+        if not spec:
+            return code
+        return f"_babel_typed({code}, {spec!r}, {what!r})"
+
     def generate(self, program: Program) -> str:
         features = _analyze_program_features(program)
         lines: list[str] = []
@@ -1826,19 +1979,32 @@ class PythonGenerator(CodeGenerator):
         if self.emit_all_helpers or features["needs_mem"]:
             lines.extend(
                 [
+                    "def _babel_mem_int(value, what):",
+                    "    if type(value) is not int:",
+                    "        raise TypeError(what + ' must be a whole number')",
+                    "    return value",
+                    "",
                     "def MEM_NEW(size):",
-                    "    return [0 for _ in range(int(size))]",
+                    "    count = _babel_mem_int(size, 'MEM_NEW size')",
+                    "    if count < 0:",
+                    "        raise ValueError('MEM_NEW size cannot be negative')",
+                    "    return [0 for _ in range(count)]",
                     "",
                     "def MEM_GET(buf, idx):",
-                    "    if not 0 <= int(idx) < len(buf):",
+                    "    pos = _babel_mem_int(idx, 'MEM_GET position')",
+                    "    if not 0 <= pos < len(buf):",
                     "        raise IndexError(f'MEM_GET position {idx} is out of range')",
-                    "    return buf[int(idx)]",
+                    "    return buf[pos]",
                     "",
                     "def MEM_SET(buf, idx, value):",
-                    "    if not 0 <= int(idx) < len(buf):",
+                    "    pos = _babel_mem_int(idx, 'MEM_SET position')",
+                    "    stored = _babel_mem_int(value, 'MEM_SET value')",
+                    "    if not -9223372036854775808 <= stored <= 9223372036854775807:",
+                    "        raise OverflowError('whole number overflow: whole numbers must fit in signed 64 bits')",
+                    "    if not 0 <= pos < len(buf):",
                     "        raise IndexError(f'MEM_SET position {idx} is out of range')",
-                    "    buf[int(idx)] = value",
-                    "    return value",
+                    "    buf[pos] = stored",
+                    "    return stored",
                     "",
                     "def MEM_LEN(buf):",
                     "    return len(buf)",
@@ -1861,7 +2027,7 @@ class PythonGenerator(CodeGenerator):
         # Checked arithmetic and friends, emitted only when used. These carry
         # the same error contract as the interpreter: signed 64-bit whole
         # numbers, division by zero is an error, decimals stay finite.
-        if re.search(r"_babel_(add|sub|mul|div|mod|pow|neg|abs|range|snapshot|set_index|set_attr)\(", body):
+        if re.search(r"_babel_(add|sub|mul|div|mod|pow|neg|abs|range|snapshot|set_index|set_attr|typed)\(", body):
             if "def _babel_text" not in body:
                 extra += [
                     "def _babel_text(value, _isa=isinstance, _bool=bool, _float=float, _int=int, _str=str, _seq=(list, tuple)):",
@@ -1884,7 +2050,12 @@ class PythonGenerator(CodeGenerator):
                 "        raise ValueError('that power has no real-number answer')",
                 "    return value",
                 "",
-                "def _babel_add(a, b, _isa=isinstance, _str=str, _list=list):",
+                "def _babel_add(a, b, _type=type, _int=int, _float=float, _isa=isinstance, _str=str, _list=list):",
+                "    if _type(a) is _int and _type(b) is _int:",
+                "        r = a + b",
+                "        if r > 9223372036854775807 or r < -9223372036854775808:",
+                "            raise OverflowError('whole number overflow: whole numbers must fit in signed 64 bits')",
+                "        return r",
                 "    if _isa(a, _str) or _isa(b, _str):",
                 "        return _babel_text(a) + _babel_text(b)",
                 "    if _isa(a, _list) and _isa(b, _list):",
@@ -1893,10 +2064,20 @@ class PythonGenerator(CodeGenerator):
                 "        raise TypeError('a list can only be added to another list (or joined to text)')",
                 "    return _babel_check(a + b)",
                 "",
-                "def _babel_sub(a, b):",
+                "def _babel_sub(a, b, _type=type, _int=int):",
+                "    if _type(a) is _int and _type(b) is _int:",
+                "        r = a - b",
+                "        if r > 9223372036854775807 or r < -9223372036854775808:",
+                "            raise OverflowError('whole number overflow: whole numbers must fit in signed 64 bits')",
+                "        return r",
                 "    return _babel_check(a - b)",
                 "",
-                "def _babel_mul(a, b):",
+                "def _babel_mul(a, b, _type=type, _int=int):",
+                "    if _type(a) is _int and _type(b) is _int:",
+                "        r = a * b",
+                "        if r > 9223372036854775807 or r < -9223372036854775808:",
+                "            raise OverflowError('whole number overflow: whole numbers must fit in signed 64 bits')",
+                "        return r",
                 "    return _babel_check(a * b)",
                 "",
                 "def _babel_div(a, b):",
@@ -1909,7 +2090,26 @@ class PythonGenerator(CodeGenerator):
                 "        raise ZeroDivisionError('cannot divide by zero (remainder by zero)')",
                 "    return _babel_check(a % b)",
                 "",
-                "def _babel_pow(a, b):",
+                "def _babel_pow(a, b, _type=type, _int=int):",
+                "    if _type(a) is _int and _type(b) is _int:",
+                "        if b < 0:",
+                "            if a == 0:",
+                "                raise ZeroDivisionError('cannot divide by zero (zero to a negative power)')",
+                "            return _babel_check(float(a) ** b)",
+                "        if a == 0:",
+                "            return 1 if b == 0 else 0",
+                "        if a == 1:",
+                "            return 1",
+                "        if a == -1:",
+                "            return 1 if b % 2 == 0 else -1",
+                "        r, base, exp = 1, a, b",
+                "        while exp:",
+                "            if exp & 1:",
+                "                r = _babel_check(r * base)",
+                "            exp >>= 1",
+                "            if exp:",
+                "                base = _babel_check(base * base)",
+                "        return r",
                 "    if a == 0 and b < 0:",
                 "        raise ZeroDivisionError('cannot divide by zero (zero to a negative power)')",
                 "    try:",
@@ -1917,13 +2117,19 @@ class PythonGenerator(CodeGenerator):
                 "    except OverflowError:",
                 "        raise OverflowError('number too large: power result is not finite') from None",
                 "",
-                "def _babel_neg(a):",
+                "def _babel_neg(a, _type=type, _int=int):",
+                "    if _type(a) is _int:",
+                "        if a == -9223372036854775808:",
+                "            raise OverflowError('whole number overflow: whole numbers must fit in signed 64 bits')",
+                "        return -a",
                 "    return _babel_check(-a)",
                 "",
                 "def _babel_abs(a, _abs=abs):",
                 "    return _babel_check(_abs(a))",
                 "",
-                "def _babel_range(start, end, step, _range=range):",
+                "def _babel_range(start, end, step, _range=range, _type=type, _int=int):",
+                "    if _type(start) is not _int or _type(end) is not _int or _type(step) is not _int:",
+                "        raise TypeError('RANGE bounds must be whole numbers')",
                 "    if step == 0:",
                 "        raise ValueError('RANGE step cannot be 0')",
                 "    return _range(start, end + (1 if step > 0 else -1), step)",
@@ -1931,12 +2137,62 @@ class PythonGenerator(CodeGenerator):
                 "def _babel_snapshot(values, _isa=isinstance, _list=list):",
                 "    return _list(values) if _isa(values, _list) else values",
                 "",
-                "def _babel_set_index(container, index, value):",
+                "def _babel_set_index(container, index, value, _type=type, _int=int):",
+                "    if _type(container) is list and _type(index) is not _int:",
+                "        raise TypeError('a list position must be a whole number')",
                 "    container[index] = value",
                 "    return value",
                 "",
                 "def _babel_set_attr(obj, name, value, _setattr=setattr):",
                 "    _setattr(obj, name, value)",
+                "    return value",
+                "",
+                "def _babel_typed(value, spec, what):",
+                "    # A written annotation is enforced, not advisory: int rejects",
+                "    # 1.5 and 1.0 alike; int widens to float, nothing else coerces.",
+                "    spec = spec.strip()",
+                "    low = spec.lower()",
+                "    def bad():",
+                "        return TypeError(what + ' is declared ' + spec + ' but got ' + type(value).__name__ + ' value ' + _babel_text(value))",
+                "    if low in ('int', 'integer'):",
+                "        if type(value) is not int:",
+                "            raise bad()",
+                "        return _babel_check(value)",
+                "    if low in ('float', 'double'):",
+                "        if type(value) is int:",
+                "            return float(value)",
+                "        if type(value) is float:",
+                "            return _babel_check(value)",
+                "        raise bad()",
+                "    if low == 'number':",
+                "        if type(value) in (int, float):",
+                "            return _babel_check(value)",
+                "        raise bad()",
+                "    if low in ('string', 'str', 'text'):",
+                "        if not isinstance(value, str):",
+                "            raise bad()",
+                "        return value",
+                "    if low in ('bool', 'boolean'):",
+                "        if not isinstance(value, bool):",
+                "            raise bad()",
+                "        return value",
+                "    if low == 'void':",
+                "        if value is not None:",
+                "            raise bad()",
+                "        return value",
+                "    if low.startswith('array[') and spec.endswith(']'):",
+                "        if not isinstance(value, list):",
+                "            raise bad()",
+                "        elem = spec[6:-1]",
+                "        checked = [_babel_typed(v, elem, what + ' element') for v in value]",
+                "        if any(c is not v for c, v in zip(checked, value)):",
+                "            return checked",
+                "        return value",
+                "    cls = globals().get(spec)",
+                "    if isinstance(cls, type):",
+                "        if not isinstance(value, cls):",
+                "            raise bad()",
+                "        return value",
                 "    return value",
                 "",
             ]
@@ -1962,8 +2218,16 @@ class PythonGenerator(CodeGenerator):
             py_method_name = "__init__" if is_ctor else method.name
             ret = "" if is_ctor or not method.return_type or method.return_type == "void" else f" -> {self._type(method.return_type)}"
             lines.append(f"    def {py_method_name}({', '.join(params)}){ret}:")
+            self._annotated.append({n: t for n, t in method.params if t})
+            self._return_types.append(None if is_ctor else method.return_type)
+            checks = [f"        {n} = {self._typed(n, t, 'parameter `' + n + '` of `' + method.name + '`')}"
+                      for n, t in method.params if t and n != "self"]
             body = self._block(method.body, 2)
-            lines.extend(body or ["        pass"])
+            self._annotated.pop()
+            self._return_types.pop()
+            if not is_ctor and method.return_type and method.return_type != "void":
+                body = body + [f"        raise TypeError('`{method.name}` is declared to return {method.return_type} but ended without RETURN')"]
+            lines.extend(checks + body or ["        pass"])
             lines.append("")
         if lines and not lines[-1].strip():
             lines.pop()
@@ -1975,15 +2239,27 @@ class PythonGenerator(CodeGenerator):
             params.append(f"{name}: {self._type(param_type)}" if param_type else name)
         ret = "" if not stmt.return_type or stmt.return_type == "void" else f" -> {self._type(stmt.return_type)}"
         lines = [f"def {stmt.name}({', '.join(params)}){ret}:"]
+        self._annotated.append({n: t for n, t in stmt.params if t})
+        self._return_types.append(stmt.return_type)
+        checks = [f"    {n} = {self._typed(n, t, 'parameter `' + n + '` of `' + stmt.name + '`')}"
+                  for n, t in stmt.params if t]
         body = self._block(stmt.body, 1)
-        return lines + (body or ["    pass"])
+        self._annotated.pop()
+        self._return_types.pop()
+        if stmt.return_type and stmt.return_type != "void":
+            body = body + [f"    raise TypeError('`{stmt.name}` is declared to return {stmt.return_type} but ended without RETURN')"]
+        return lines + (checks + body or ["    pass"])
 
     def _block(self, body: list[Statement], indent: int) -> list[str]:
         lines: list[str] = []
         ind = "    " * indent
         for stmt in body:
             if isinstance(stmt, AssignStmt):
-                lines.append(f"{ind}{stmt.name} = {self.expr(stmt.expr)}")
+                if stmt.var_type:
+                    self._annotated[-1][stmt.name] = stmt.var_type
+                spec = self._annotated[-1].get(stmt.name)
+                code = self._typed(self.expr(stmt.expr), spec, f"`{stmt.name}`")
+                lines.append(f"{ind}{stmt.name} = {code}")
             elif isinstance(stmt, SetAttrStmt):
                 target = parse_expression(stmt.target)
                 if target[0] == "attr":
@@ -1995,15 +2271,27 @@ class PythonGenerator(CodeGenerator):
             elif isinstance(stmt, SetDerefStmt):
                 lines.append(f"{ind}_babel_set_deref({self.expr(stmt.pointer_expr)}, {self.expr(stmt.expr)})")
             elif isinstance(stmt, SetIndexStmt):
-                lines.append(f"{ind}_babel_set_index({self.expr(stmt.name)}, {self.expr(stmt.index)}, {self.expr(stmt.expr)})")
+                value_code = self.expr(stmt.expr)
+                spec = self._annotated[-1].get(stmt.name, "")
+                if spec.lower().startswith("array[") and spec.endswith("]"):
+                    value_code = self._typed(value_code, spec[6:-1], f"`{stmt.name}` element")
+                lines.append(f"{ind}_babel_set_index({self.expr(stmt.name)}, {self.expr(stmt.index)}, {value_code})")
             elif isinstance(stmt, AddStmt):
-                lines.append(f"{ind}{stmt.name} = _babel_add({stmt.name}, {self.expr(stmt.expr)})")
+                code = f"_babel_add({stmt.name}, {self.expr(stmt.expr)})"
+                code = self._typed(code, self._annotated[-1].get(stmt.name), f"`{stmt.name}`")
+                lines.append(f"{ind}{stmt.name} = {code}")
             elif isinstance(stmt, AppendStmt):
-                lines.append(f"{ind}{stmt.name}.append({self.expr(stmt.expr)})")
+                value_code = self.expr(stmt.expr)
+                spec = self._annotated[-1].get(stmt.name, "")
+                if spec.lower().startswith("array[") and spec.endswith("]"):
+                    value_code = self._typed(value_code, spec[6:-1], f"`{stmt.name}` element")
+                lines.append(f"{ind}{stmt.name}.append({value_code})")
             elif isinstance(stmt, PrintStmt):
                 lines.append(f"{ind}print({self.print_expr(stmt.expr)})")
             elif isinstance(stmt, ReturnStmt):
-                lines.append(f"{ind}return {self.expr(stmt.expr)}")
+                ret_spec = self._return_types[-1] if self._return_types else None
+                code = self._typed(self.expr(stmt.expr), ret_spec, "return value") if stmt.expr else ""
+                lines.append(f"{ind}return {code}")
             elif isinstance(stmt, BreakStmt):
                 lines.append(f"{ind}break")
             elif isinstance(stmt, ContinueStmt):
@@ -2044,7 +2332,11 @@ class PythonGenerator(CodeGenerator):
                 if not is_range:
                     iterable = f"_babel_snapshot({iterable})"
                 lines.append(f"{ind}for {stmt.var} in {iterable}:")
-                lines.extend(self._block(stmt.body, indent + 1) or [f"{ind}    pass"])
+                loop_body = self._block(stmt.body, indent + 1)
+                spec = self._annotated[-1].get(stmt.var)
+                if spec:
+                    loop_body = [f"{ind}    {stmt.var} = {self._typed(stmt.var, spec, '`' + stmt.var + '`')}"] + loop_body
+                lines.extend(loop_body or [f"{ind}    pass"])
         return lines
 
     # -- expressions are emitted from the same tree the interpreter evaluates ------------
@@ -2686,6 +2978,7 @@ class BabelStrictAnalyzer:
         self.diagnostics: list[str] = []
 
     def validate(self) -> list[str]:
+        self._check_annotations()
         top_level = [stmt for stmt in self.program.body if not isinstance(stmt, FunctionDef)]
         self._walk_block(top_level, declared=set())
         global_names = self._assigned_names(top_level)
@@ -2694,6 +2987,170 @@ class BabelStrictAnalyzer:
             self._warn_global_writes(fn.body, global_names, set(params))
             self._walk_block(fn.body, declared=params | global_names)
         return self.diagnostics
+
+    # -- annotation contract, statically provable cases ---------------------
+    @staticmethod
+    def _provably_bad(actual: Any, declared: Any) -> bool:
+        """True when `actual` can never satisfy the declared annotation.
+        Unknowns and `number` (whole-or-decimal at runtime) are not provable."""
+        if actual is None or declared is None or actual == declared:
+            return False
+        if declared in ("float", "number") and actual == "int":
+            return False
+        if declared == "number" and actual == "float":
+            return False
+        if actual == "number" and declared in ("int", "float"):
+            return False
+        if isinstance(actual, tuple) and isinstance(declared, tuple) \
+                and actual[0] == declared[0] == "list":
+            if actual[1] is None:
+                return False
+            return BabelStrictAnalyzer._provably_bad(actual[1], declared[1])
+        return True
+
+    def _check_annotations(self) -> None:
+        try:
+            from babel_typer import TypeProblem, analyze, parse_type, tree
+            ty = analyze(self.program)
+        except Exception:
+            return  # Python-only features: runtime guards still enforce
+        class_names = set(ty.classes)
+
+        def label(t: Any) -> str:
+            if isinstance(t, tuple):
+                return f"array[{label(t[1])}]" if t[0] == "list" else t[1]
+            return str(t)
+
+        def check_value(line: int, what: str, expr_text: str, declared: Any, scope: Any) -> None:
+            if declared is None or not expr_text:
+                return
+            try:
+                actual = ty.type_of(tree(expr_text), scope)
+            except Exception:
+                return
+            if self._provably_bad(actual, declared):
+                self.diagnostics.append(
+                    f"Line {line}: {what} is declared {label(declared)} "
+                    f"but this value is {label(actual)} "
+                    f"(annotations are enforced, not converted)"
+                )
+
+        def check_tree(line: int, node: Any, scope: Any) -> None:
+            if not isinstance(node, tuple) or not node:
+                return
+            kind = node[0]
+            try:
+                if kind == "index" and ty.type_of(node[2], scope) == "float":
+                    self.diagnostics.append(
+                        f"Line {line}: a list position must be a whole number, not a decimal")
+                if kind == "range":
+                    for part in node[1:]:
+                        if part is not None and ty.type_of(part, scope) == "float":
+                            self.diagnostics.append(
+                                f"Line {line}: RANGE bounds must be whole numbers, not decimals")
+                if kind == "call" and node[1][0] == "name":
+                    fname, args = node[1][1], node[2]
+                    if fname in ("MEM_NEW", "MEM_GET", "MEM_SET"):
+                        positions = [0] if fname == "MEM_NEW" else [1, 2][:len(args) - 1]
+                        for i in positions:
+                            if i < len(args) and ty.type_of(args[i], scope) == "float":
+                                self.diagnostics.append(
+                                    f"Line {line}: {fname} positions, sizes and values "
+                                    f"must be whole numbers, not decimals")
+                    info = ty.funcs.get(fname)
+                    if info is None and fname in ty.classes and ty.classes[fname].init:
+                        info = ty.classes[fname].init
+                    if info is not None:
+                        for arg, (pname, ptype) in zip(args, info.params):
+                            if pname in info.declared_params:
+                                actual = ty.type_of(arg, scope)
+                                if self._provably_bad(actual, ptype):
+                                    self.diagnostics.append(
+                                        f"Line {line}: parameter `{pname}` of `{fname}` is "
+                                        f"declared {label(ptype)} but this value is {label(actual)} "
+                                        f"(annotations are enforced, not converted)")
+            except Exception:
+                pass
+            for child in node[1:]:
+                if isinstance(child, tuple):
+                    check_tree(line, child, scope)
+                elif isinstance(child, list):
+                    for item in child:
+                        if isinstance(item, tuple):
+                            check_tree(line, item, scope)
+                            for sub in item:
+                                if isinstance(sub, tuple):
+                                    check_tree(line, sub, scope)
+
+        def walk(body: list[Statement], scope: Any, fn: Optional[FunctionDef] = None) -> None:
+            for stmt in body:
+                exprs: list[str] = []
+                if isinstance(stmt, AssignStmt):
+                    exprs = [stmt.expr]
+                    if stmt.var_type:
+                        check_value(stmt.line, f"`{stmt.name}`", stmt.expr,
+                                    parse_type(stmt.var_type, class_names), scope)
+                elif isinstance(stmt, (PrintStmt, AddStmt, AppendStmt)):
+                    exprs = [stmt.expr]
+                elif isinstance(stmt, SetIndexStmt):
+                    exprs = [stmt.index, stmt.expr]
+                elif isinstance(stmt, SetAttrStmt):
+                    exprs = [stmt.expr]
+                elif isinstance(stmt, ReturnStmt):
+                    exprs = [stmt.expr]
+                    if fn is not None and fn.return_type:
+                        check_value(stmt.line, f"return value of `{fn.name}`", stmt.expr,
+                                    parse_type(fn.return_type, class_names), scope)
+                elif isinstance(stmt, CallStmt):
+                    exprs = list(stmt.args)
+                    if stmt.name in ty.funcs:
+                        info = ty.funcs[stmt.name]
+                        for arg, (pname, ptype) in zip(stmt.args, info.params):
+                            if pname in info.declared_params:
+                                try:
+                                    actual = ty.type_of(tree(arg), scope)
+                                except Exception:
+                                    continue
+                                if self._provably_bad(actual, ptype):
+                                    self.diagnostics.append(
+                                        f"Line {stmt.line}: parameter `{pname}` of `{stmt.name}` is "
+                                        f"declared {label(ptype)} but this value is {label(actual)} "
+                                        f"(annotations are enforced, not converted)")
+                elif isinstance(stmt, IfStmt):
+                    for branch in stmt.branches:
+                        if branch.condition:
+                            try:
+                                check_tree(stmt.line, tree(branch.condition), scope)
+                            except Exception:
+                                pass
+                        walk(branch.body, scope, fn)
+                    continue
+                elif isinstance(stmt, WhileStmt):
+                    exprs = [stmt.condition]
+                    walk(stmt.body, scope, fn)
+                elif isinstance(stmt, ForStmt):
+                    exprs = [stmt.iterable]
+                    walk(stmt.body, scope, fn)
+                elif isinstance(stmt, ClassDef):
+                    cls = ty.classes.get(stmt.name)
+                    for method in stmt.methods:
+                        mscope = scope
+                        if cls is not None:
+                            mscope = cls.init if method.name.lower() in ("init", "constructor") \
+                                else cls.methods.get(method.name, scope)
+                        walk(method.body, mscope, method)
+                    continue
+                elif isinstance(stmt, FunctionDef):
+                    walk(stmt.body, ty.funcs.get(stmt.name, scope), stmt)
+                    continue
+                for text in exprs:
+                    if text:
+                        try:
+                            check_tree(stmt.line, tree(text), scope)
+                        except Exception:
+                            pass
+
+        walk(self.program.body, ty.main)
 
     def _assigned_names(self, body: list[Statement]) -> set[str]:
         names: set[str] = set()
