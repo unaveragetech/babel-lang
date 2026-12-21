@@ -1,0 +1,82 @@
+"""The IDE executes programs, so it must only answer its own page, and the
+programs it runs must not reach arbitrary Python modules via IMPORT."""
+import sys
+from pathlib import Path
+
+import pytest
+
+ROOT_DIR = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT_DIR))
+
+from babel_interpreter import BabelError, BabelInterpreter
+from ide.backend_server import app
+
+
+@pytest.fixture()
+def client():
+    return app.test_client()
+
+
+def test_cross_origin_post_is_refused(client):
+    resp = client.post(
+        "/run_interpreter",
+        json={"bblText": 'PRINT "hi"', "lang": "python"},
+        headers={"Origin": "https://evil.example"},
+    )
+    assert resp.status_code == 403
+
+
+def test_non_local_host_is_refused(client):
+    resp = client.get("/health", headers={"Host": "evil.example"})
+    assert resp.status_code == 403
+
+
+def test_local_requests_still_work(client):
+    assert client.get("/health").status_code == 200
+    resp = client.post(
+        "/run_interpreter",
+        json={"bblText": 'PRINT "hi"', "lang": "python"},
+        headers={"Origin": "http://127.0.0.1:5000"},
+    )
+    assert resp.status_code == 200
+    assert resp.get_json()["status"] == "ok"
+
+
+def test_ide_refuses_import_os(client):
+    resp = client.post(
+        "/run_interpreter",
+        json={"bblText": "IMPORT os\nPRINT os.getcwd()", "lang": "python"},
+    )
+    data = resp.get_json()
+    assert data["status"] == "error"
+    assert any("IMPORT os is not available" in line for line in data["diagnostics"])
+
+
+def test_ide_allows_import_math(client):
+    resp = client.post(
+        "/run_interpreter",
+        json={"bblText": "IMPORT math\nPRINT math.sqrt(81)", "lang": "python"},
+    )
+    data = resp.get_json()
+    assert data["status"] == "ok"
+    assert "9" in data["executionOutput"]
+
+
+def test_restricted_imports_env(monkeypatch):
+    monkeypatch.setenv("BABEL_RESTRICT_IMPORTS", "1")
+    interp = BabelInterpreter()
+    diagnostics = interp.check("IMPORT os\nPRINT 1", strict=True)
+    assert any("IMPORT os is not available" in d for d in diagnostics)
+    with pytest.raises(BabelError):
+        interp.run("IMPORT subprocess\nPRINT 1")
+    with pytest.raises(BabelError):
+        interp.compile("IMPORT os\nPRINT 1")
+    with pytest.raises(BabelError):
+        interp.run('IMPORT BABEL "./modules/tools.bbl" AS tools\nPRINT 1')
+    assert interp.run("IMPORT math\nPRINT math.sqrt(81)") == ["9"]
+
+
+def test_unrestricted_imports_still_work(monkeypatch):
+    monkeypatch.delenv("BABEL_RESTRICT_IMPORTS", raising=False)
+    assert BabelInterpreter().run("IMPORT math\nPRINT math.sqrt(81)") == ["9"]
+    assert BabelInterpreter().check("IMPORT os\nPRINT 1", strict=True) == []

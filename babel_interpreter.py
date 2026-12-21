@@ -300,6 +300,60 @@ class ContinueSignal(Exception):
     pass
 
 
+# IMPORT normally loads any Python module: a Babel program is then as trusted
+# as a Python program. When BABEL_RESTRICT_IMPORTS=1 (the browser IDE sets it
+# for every program it runs), IMPORT may only load this allowlist of safe
+# standard-library modules, and IMPORT BABEL file modules are refused. That
+# keeps a program pasted into the IDE from reaching os/sys/subprocess.
+RESTRICTED_IMPORT_ALLOWLIST = frozenset({
+    "collections", "datetime", "itertools", "json", "math", "random",
+    "re", "statistics", "string", "time",
+})
+
+
+def imports_restricted() -> bool:
+    return os.environ.get("BABEL_RESTRICT_IMPORTS", "").strip().lower() in {"1", "true", "yes", "on"}
+
+
+def restricted_import_problem(stmt: "ImportStmt") -> Optional[str]:
+    """Why this IMPORT is refused in restricted mode, or None if it is fine."""
+    if not imports_restricted():
+        return None
+    if stmt.is_babel_module:
+        return (
+            f"Line {stmt.line}: IMPORT BABEL is not available in the browser IDE; "
+            "keep the program in one file, or run it from the command line."
+        )
+    if stmt.module.split(".")[0] not in RESTRICTED_IMPORT_ALLOWLIST:
+        allowed = ", ".join(sorted(RESTRICTED_IMPORT_ALLOWLIST))
+        return (
+            f"Line {stmt.line}: IMPORT {stmt.module} is not available in the browser IDE. "
+            f"Allowed modules: {allowed}. Run from the command line for anything else."
+        )
+    return None
+
+
+def restricted_import_diagnostics(program: "Program") -> list[str]:
+    """Every restricted-mode IMPORT refusal in the program, for `check`."""
+    problems: list[str] = []
+
+    def walk(body: list) -> None:
+        for stmt in body:
+            if isinstance(stmt, ImportStmt):
+                problem = restricted_import_problem(stmt)
+                if problem:
+                    problems.append(problem)
+            for attr in ("body", "methods"):
+                nested = getattr(stmt, attr, None)
+                if isinstance(nested, list):
+                    walk(nested)
+            for branch in getattr(stmt, "branches", []) or []:
+                walk(branch.body)
+
+    walk(program.body)
+    return problems
+
+
 @dataclass
 class Statement:
     line: int
@@ -1409,6 +1463,9 @@ class BabelRuntimeInterpreter:
                 else:
                     self._call(stmt.name, *(self._eval(arg, env) for arg in stmt.args), env=env)
             elif isinstance(stmt, ImportStmt):
+                problem = restricted_import_problem(stmt)
+                if problem:
+                    raise BabelError(problem)
                 if stmt.is_babel_module:
                     module_obj = self._import_babel_module(stmt)
                 else:
@@ -1817,6 +1874,9 @@ class PythonGenerator(CodeGenerator):
             elif isinstance(stmt, FunctionDef):
                 lines.extend(f"{ind}{line}" for line in self._function(stmt))
             elif isinstance(stmt, ImportStmt):
+                problem = restricted_import_problem(stmt)
+                if problem:
+                    raise BabelError(problem)
                 if stmt.is_babel_module:
                     raise BabelError("IMPORT BABEL is runtime-only right now; use `run` mode for Babel modules")
                 alias = f" as {stmt.alias}" if stmt.alias else ""
@@ -2001,6 +2061,7 @@ class BabelInterpreter:
         except BabelError as exc:
             return [str(exc)]
         diagnostics = _check_expression_syntax(program)
+        diagnostics.extend(restricted_import_diagnostics(program))
         diagnostics.extend(BabelSemanticValidator(program).validate())
         if strict:
             diagnostics.extend(BabelStrictAnalyzer(program).validate())

@@ -6,6 +6,7 @@ import tempfile
 import json
 import math
 import urllib.error
+import urllib.parse
 import urllib.request
 from pathlib import Path
 from datetime import datetime
@@ -13,7 +14,6 @@ import uuid
 from time import perf_counter
 
 from flask import Flask, jsonify, request, send_from_directory
-from flask_cors import CORS
 
 
 STATIC_DIR = Path(__file__).resolve().parent
@@ -23,7 +23,30 @@ DOCS_DIR = PROJECT_DIR / "docs"
 IDE_RUN_OUTPUTS_DIR = PROJECT_DIR / "artifacts" / "ide_runs"
 
 app = Flask(__name__, static_folder=str(STATIC_DIR))
-CORS(app)
+
+# This server executes Babel programs, so it must only ever answer its own
+# page. The IDE frontend is served from this same origin and needs no CORS;
+# wildcard CORS previously let any website the user visited POST programs to
+# /run_interpreter and have them executed locally. Reject non-local Host
+# headers (DNS rebinding) and cross-origin requests outright.
+_LOCAL_HOSTNAMES = {"localhost", "127.0.0.1", "::1"}
+
+
+@app.before_request
+def _reject_cross_origin():
+    hostname = urllib.parse.urlsplit(f"//{request.host}").hostname
+    if hostname not in _LOCAL_HOSTNAMES:
+        return jsonify({"status": "error", "message": "The Babel IDE only answers on localhost."}), 403
+    origin = request.headers.get("Origin")
+    if origin and urllib.parse.urlsplit(origin).hostname not in _LOCAL_HOSTNAMES:
+        return jsonify({"status": "error", "message": "Cross-origin requests to the Babel IDE are refused."}), 403
+    return None
+
+
+def _interpreter_env() -> dict:
+    """Environment for interpreter subprocesses: IMPORT restricted to the
+    interpreter's safe-module allowlist (see BABEL_RESTRICT_IMPORTS)."""
+    return {**os.environ, "BABEL_RESTRICT_IMPORTS": "1"}
 
 ALLOWED_LANGS = {"python", "java", "js", "ts", "rust", "c", "cpp"}
 
@@ -827,6 +850,7 @@ def run_interpreter():
                 text=True,
                 timeout=20,
                 check=False,
+                env=_interpreter_env(),
             )
         except subprocess.TimeoutExpired:
             return jsonify(
@@ -867,6 +891,7 @@ def run_interpreter():
                 text=True,
                 timeout=20,
                 check=False,
+                env=_interpreter_env(),
             )
         except subprocess.TimeoutExpired:
             return jsonify(
@@ -1041,4 +1066,4 @@ def serve_static(path):
 
 if __name__ == "__main__":
     debug_enabled = os.environ.get("BABEL_IDE_DEBUG", "").strip().lower() in {"1", "true", "yes", "on"}
-    app.run(port=int(os.environ.get("PORT", "5000")), debug=debug_enabled)
+    app.run(host="127.0.0.1", port=int(os.environ.get("PORT", "5000")), debug=debug_enabled)
